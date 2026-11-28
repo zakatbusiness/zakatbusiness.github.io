@@ -1,4 +1,4 @@
-const CACHE = 'zakatbusiness-v2';
+const CACHE = 'zakatbusiness-v3';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -20,7 +20,7 @@ self.addEventListener('fetch', (e) => {
   if (u.origin === location.origin) {
     // Fichiers de l'appli : internet d'abord (pour recevoir les mises à jour), sinon la copie gardée.
     e.respondWith(
-      fetch(r)
+      fetch(r, { cache: 'no-store' })
         .then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(r, copy)); return res; })
         .catch(() => caches.match(r).then((m) => m || caches.match('./index.html')))
     );
