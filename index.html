@@ -574,6 +574,43 @@ function catalogueText(){
   if(!l.length)return '';
   return '*'+S.shop+'*\n\n'+l.map(function(p){return '• '+p.name+' : '+fmt(p.price)+(p.unit&&p.unit!=='pièce'?' / '+p.unit:'')+(subOK(p)?' ('+fmt(subPrice(p))+' / '+p.sub.u+')':'')+(p.wprice>0?' · gros : '+fmt(p.wprice):'')}).join('\n')+'\n\nEnvoyez-moi un message pour commander.';
 }
+
+/* ---------- IMPORT DE PRODUITS EN MASSE ---------- */
+var impText='',impRows=null;
+function impParse(text){
+  var names={};S.products.forEach(function(p){names[p.name.trim().toLowerCase()]=1});
+  var rows=[];
+  String(text||'').split(/\r?\n/).forEach(function(raw){
+    var line=raw.trim();if(!line||rows.length>=500)return;
+    var parts=line.indexOf('\t')>=0?line.split('\t'):line.indexOf(';')>=0?line.split(';'):line.indexOf('|')>=0?line.split('|'):line.split(',');
+    parts=parts.map(function(x){return x.trim()});
+    var r={line:line,name:parts[0]||'',ok:false,err:''};
+    if(!r.name){r.err='nom manquant'}
+    else{
+      r.price=num(parts[1]);r.cost=num(parts[2]);
+      var q=qparse(parts[3]||'');r.qty=q.n;r.unit=q.u||'pièce';r.wprice=num(parts[4])||0;
+      var key=r.name.toLowerCase();
+      if(!r.price)r.err='prix de vente manquant ou incorrect';
+      else if(names[key])r.err='existe déjà';
+      else{r.ok=true;names[key]=1}
+    }
+    rows.push(r);
+  });
+  return rows;
+}
+function impCard(){
+  var h='<div class="card"><h3>Importer plusieurs produits</h3><p class="muted small" style="margin:0 0 8px">Écris ou colle <b>un produit par ligne</b> : nom ; prix de vente ; prix d\'achat ; quantité ; prix de gros (facultatif). Tu peux coller depuis Excel ou WhatsApp.</p>'+
+    '<div class="field"><label for="imp-txt">Mes produits</label><textarea id="imp-txt" rows="6" autocomplete="off" spellcheck="false" placeholder="Sucre 50 kg ; 30000 ; 27000 ; 6 tonne ; 28500&#10;Huile 20 L ; 21000 ; 18000 ; 45 bidon">'+esc(impText)+'</textarea></div>'+
+    '<button class="btn ghost" data-a="impcheck">Vérifier</button>';
+  if(impRows){
+    var okN=impRows.filter(function(r){return r.ok}).length;
+    h+='<div style="margin-top:12px">'+(impRows.length?impRows.map(function(r){
+      return '<div class="line"><div class="grow"><b>'+(r.ok?'✓ ':'✗ ')+esc(r.name||'(sans nom)')+'</b><small>'+(r.ok?'vente '+fmt(r.price)+(r.cost?' · achat '+fmt(r.cost):'')+' · stock '+esc(fmtQty(r.qty))+(r.unit!=='pièce'?' '+esc(r.unit):'')+(r.wprice?' · gros '+fmt(r.wprice):''):'<span style="color:var(--danger)">'+esc(r.err)+' : ligne ignorée</span>')+'</small></div></div>';
+    }).join(''):'<p class="muted">Rien à importer : écris au moins une ligne.</p>')+'</div>';
+    if(okN)h+='<button class="btn block" style="margin-top:10px" data-a="impgo">Importer '+okN+' produit'+(okN>1?'s':'')+'</button>';
+  }
+  return h+'</div>';
+}
 function vProduits(){
   var h=banner()+alertCard();
   h+='<div class="card"><h3>Ajouter un produit</h3>'+
@@ -584,6 +621,7 @@ function vProduits(){
     '<div class="grid2"><div class="field"><label for="np-qty">Quantité en stock (tu peux écrire « 6 tonne »)</label><input id="np-qty" inputmode="text" autocomplete="off" placeholder="10, 2,5 ou 45 bidon"></div>'+
     '<div class="field"><label for="np-unit">Unité</label><select id="np-unit">'+unitOpts('pièce')+'</select></div></div>'+
     '<button class="btn block" data-a="addprod">Ajouter</button></div>';
+  h+=impCard();
   h+='<div class="card"><h3>Mes produits ('+S.products.length+')</h3>'+(S.products.length?S.products.map(function(p){
     var st=p.qty<=0?'<span class="pill low">épuisé</span>':(p.qty<=3?'<span class="pill low">bas</span>':'');
     return '<div class="line" style="align-items:flex-start;flex-wrap:wrap"><div class="grow"><b>'+esc(p.name)+'</b> '+st+'<small>'+qTxt(p,p.qty)+' en stock · Valeur du stock : '+fmt(p.qty*(p.cost||p.price))+(p.cost?' · Achat moyen (PMP) : '+fmt(p.cost):'')+'</small></div>'+
@@ -1150,7 +1188,7 @@ function admLoad(pw,done){
   adm.busy=true;adm.err='';
   ctlCall('zb_admin_list',{p_pw:pw}).then(function(j){adm.pw=pw;adm.list=Array.isArray(j)?j:[];adm.busy=false;render()}).catch(function(e){adm.busy=false;adm.err=admErr(e);if(adm.list&&e&&e.status===400)adm.list=null;render()});
 }
-var APP_V='v19';
+var APP_V='v20';
 function vReglages(){
   var c=ctry();
   return '<div class="full"><h2>Réglages</h2></div>'+
@@ -1340,6 +1378,13 @@ var A={
     var id=el.dataset.id;
     if(el.dataset.sure!=='1'){el.dataset.sure='1';el.textContent='Confirmer ?';return}
     S.products=S.products.filter(function(p){return p.id!==id});delete cart[id];save();render();
+  },
+  impcheck:function(){impText=($('#imp-txt')||{value:''}).value;impRows=impParse(impText);render();var c=$('#imp-txt');if(c)c.scrollIntoView({block:'center'})},
+  impgo:function(){
+    impText=($('#imp-txt')||{value:impText}).value;var rows=impParse(impText).filter(function(r){return r.ok});
+    if(!rows.length){toast('Rien à importer');return}
+    rows.forEach(function(r){if(r.unit!=='pièce')addUnit(r.unit);S.products.push({id:uid(),name:r.name,price:r.price,cost:r.cost,qty:r.qty,unit:r.unit,wprice:r.wprice})});
+    impText='';impRows=null;save();render();toast(rows.length+' produit'+(rows.length>1?'s':'')+' importé'+(rows.length>1?'s':''));
   },
   copycat:function(){copyText(catalogueText(),'Catalogue copié','cat')},
   addexp:function(){
@@ -1531,10 +1576,11 @@ document.addEventListener('click',function(e){
   if(act==='tab'||act==='lock'||act==='locknopin')menuOpen=false;
   if(needLock()&&{pinok:1,pinforgot:1,pinreset:1}[act]!==1)return;
   if(isSeller()&&!SELLER_OK[act])return;
-  var LK={cancelsale:1,cancelbuy:1,restoreok:1,validate:1,add:1,dec:1,addprod:1,delprod:1,restock:1,applyinv:1,adddebt:1,pay:1,addexp:1,delexp:1,clearsample:1,clearcart:1,mode:1,tknew:1,tkgo:1,pmode:1,addsup:1,paysup:1,undopay:1};
+  var LK={impgo:1,cancelsale:1,cancelbuy:1,restoreok:1,validate:1,add:1,dec:1,addprod:1,delprod:1,restock:1,applyinv:1,adddebt:1,pay:1,addexp:1,delexp:1,clearsample:1,clearcart:1,mode:1,tknew:1,tkgo:1,pmode:1,addsup:1,paysup:1,undopay:1};
   if(LK[el.dataset.a]&&locked()){toast('Essai terminé : paie pour continuer');tab='pay';render();return}
   A[el.dataset.a](el);
 });
+document.addEventListener('input',function(e){if(e.target&&e.target.id==='imp-txt'){impText=e.target.value;impRows=null}});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&menuOpen){menuOpen=false;renderDrawer();return}if(e.key==='Enter'&&e.target&&e.target.id==='pin'&&A.pinok)A.pinok()});
 document.addEventListener('change',function(e){
   var t=e.target;
