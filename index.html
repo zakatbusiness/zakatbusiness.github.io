@@ -150,6 +150,7 @@ textarea{min-height:120px;resize:vertical}
 <header class="top"><div class="in">
   <div class="brand">Zakat<b>Business</b></div>
   <div class="hright"><span class="date" id="date"></span>
+    <button class="hbtn" id="h-lock" data-a="lock" hidden>Verrouiller</button>
     <button class="hbtn" id="h-pay" data-a="tab" data-t="pay">Payer</button>
     <button class="hbtn" id="h-set" data-a="tab" data-t="reglages">Réglages</button></div>
 </div></header>
@@ -227,6 +228,7 @@ if(!S||!S.products){S=seed()}
 if(!S.expenses)S.expenses=[];
 if(!S.inventories)S.inventories=[];
 if(!S.suppliers)S.suppliers=[];
+if(!S.pin)S.pin={o:'',staff:[]};
 if(!S.country)S.country='ML';
 if(!S.base)S.base='silver';
 if(!S.purchases)S.purchases=[];if(!S.outbox)S.outbox=[];if(!S.sb)S.sb={url:'',key:''};if(!S.shopId)S.shopId=uuid();
@@ -336,13 +338,59 @@ function copyText(text,okMsg,fieldId){
 }
 
 /* ---------- CAISSE ---------- */
+
+/* ---------- EMPLOYÉS / CODE PIN ---------- */
+var who=null,pinMsg='',pinLockUntil=0,pinTry=0,pinForgot=false;
+function pinH(v){return cyrb53('zbpin|'+String(v)).toString(36)}
+function pinOn(){return !!(S.pin&&S.pin.o)}
+function needLock(){return pinOn()&&!who}
+function isSeller(){return !!(who&&who.r==='s')}
+function byName(s){return s.by||'Patron'}
+function myOnly(list){return isSeller()?list.filter(function(s){return byName(s)===who.name}):list}
+function pinOK(v){return /^\d{4,6}$/.test(String(v||'').trim())}
+function pinTaken(h){return S.pin.o===h||S.pin.staff.some(function(x){return x.h===h})}
+function vLock(){
+  var h='<div class="card full" style="max-width:420px;margin:30px auto"><h3>Code PIN</h3><p class="muted small" style="margin:0 0 12px">'+esc(S.shop||'Ma boutique')+' : écris ton code pour entrer.</p>'+
+  '<div class="field"><label for="pin">Mon code (4 à 6 chiffres)</label><input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="••••"></div>'+
+  (pinMsg?'<p style="color:var(--bad,#c0392b);margin:0 0 10px">'+esc(pinMsg)+'</p>':'')+
+  '<button class="btn block" data-a="pinok">Entrer</button>'+
+  '<p style="margin:14px 0 0"><a href="#" data-a="pinforgot" class="small">PIN du patron oublié ?</a></p>';
+  if(pinForgot)h+='<div class="field" style="margin-top:10px"><p class="muted small" style="margin:0 0 8px">Appelle ou écris au '+CONTACT+' avec ton ID boutique <b>'+esc(licFmt(licId()))+'</b>. On te donne un code de déblocage. Tes ventes et ton stock ne sont pas touchés.</p><label for="pin-reset">Code de déblocage</label><input id="pin-reset" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX"></div><button class="btn ghost block" data-a="pinreset">Débloquer</button>';
+  return h+'</div>';
+}
+function staffSummary(){
+  if(!S.pin.staff.length)return '';
+  var names=['Patron'].concat(S.pin.staff.map(function(x){return x.name}));
+  var rows=names.map(function(n){
+    var d=0,m=0;S.sales.forEach(function(s){if(byName(s)!==n)return;if(sameDay(s.t))d+=s.amount;if(sameMonth(s.t))m+=s.amount});
+    return '<div class="line"><div class="grow"><b>'+esc(n)+'</b></div><div class="num" style="min-width:110px;text-align:right">'+fmt(d)+'</div><div class="num" style="min-width:110px;text-align:right">'+fmt(m)+'</div></div>';
+  }).join('');
+  return '<div class="card full"><h3>Ventes par vendeur</h3><div class="line muted small"><div class="grow"></div><div style="min-width:110px;text-align:right">Aujourd\'hui</div><div style="min-width:110px;text-align:right">Ce mois</div></div>'+rows+'</div>';
+}
+function pinCard(){
+  var h='<div class="card"><h3>Employés et code PIN</h3>';
+  if(!pinOn()){
+    return h+'<p class="muted small" style="margin:0 0 10px">Protège ton appli : tu es le patron, avec un code que toi seul connais. Tes vendeurs auront leur propre code et ne verront que la Caisse (pas tes marges, ton stock d\'achat, tes dettes ni la Zakat).</p>'+
+    '<div class="field"><label for="pin-o">Code patron (4 à 6 chiffres)</label><input id="pin-o" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></div>'+
+    '<button class="btn" data-a="pinset">Activer le code patron</button></div>';
+  }
+  h+='<p style="margin:0 0 10px"><b>Code patron actif ✓</b></p>';
+  h+=S.pin.staff.length?S.pin.staff.map(function(x){return '<div class="line"><div class="grow">'+esc(x.name)+'<small>vendeur</small></div><button class="btn danger sm" data-a="delstaff" data-id="'+x.id+'">Retirer</button></div>'}).join(''):'<p class="muted small" style="margin:0 0 10px">Aucun vendeur pour l\'instant.</p>';
+  h+='<div class="field" style="margin-top:10px"><label for="st-name">Nom du vendeur</label><input id="st-name" autocomplete="off" placeholder="Ex. Awa"></div>'+
+     '<div class="field"><label for="st-pin">Code du vendeur (4 à 6 chiffres)</label><input id="st-pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></div>'+
+     '<button class="btn" data-a="addstaff">Ajouter ce vendeur</button>'+
+     '<div class="field" style="margin-top:16px"><label for="pin-o2">Changer mon code patron</label><input id="pin-o2" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="Nouveau code"></div>'+
+     '<div class="row"><button class="btn ghost" data-a="pinchange">Changer mon code</button><button class="btn ghost" data-a="lock">Verrouiller maintenant</button></div>'+
+     '<div style="margin-top:12px"><button class="btn danger sm" data-a="pindisable">Désactiver le code PIN</button></div></div>';
+  return h;
+}
 function vCaisse(){
   var items=Object.keys(cart).map(function(id){var p=S.products.filter(function(x){return x.id===id})[0];return {p:p,q:cart[id],s:p?lineU(id,p):false}}).filter(function(x){return x.p});
   var total=items.reduce(function(a,x){return a+money(linePrice(x.p,x.s)*x.q)},0);
-  var ts=S.sales.filter(function(s){return sameDay(s.t)});
+  var ts=myOnly(S.sales.filter(function(s){return sameDay(s.t)}));
   var dayT=ts.reduce(function(a,s){return a+s.amount},0);
   var cashT=ts.filter(function(s){return s.mode==='cash'}).reduce(function(a,s){return a+s.amount},0);
-  var monthT=S.sales.filter(function(s){return sameMonth(s.t)}).reduce(function(a,s){return a+s.amount},0);
+  var monthT=myOnly(S.sales.filter(function(s){return sameMonth(s.t)})).reduce(function(a,s){return a+s.amount},0);
   var h=banner();
   h+='<div class="stats full"><div class="stat main"><span>Aujourd\'hui</span><strong>'+fmt(dayT)+'</strong></div>'+
      '<div class="stat"><span>Encaissé</span><strong>'+fmt(cashT)+'</strong></div>'+
@@ -378,12 +426,12 @@ function vCaisse(){
   h+='</div>';
   h+=rcCard();
   var groups=[],gi={};
-  ts.slice().reverse().forEach(function(x){var k=x.t+'|'+(x.client||'');if(gi[k]==null){gi[k]=groups.length;groups.push({t:x.t,client:x.client||'',mode:x.mode,items:[],total:0})}var g=groups[gi[k]];g.items.push(x);g.total+=x.amount});
+  ts.slice().reverse().forEach(function(x){var k=x.t+'|'+(x.client||'');if(gi[k]==null){gi[k]=groups.length;groups.push({t:x.t,client:x.client||'',mode:x.mode,by:x.by||'',items:[],total:0})}var g=groups[gi[k]];g.items.push(x);g.total+=x.amount});
   h+='<div class="card"><h3>Ventes du jour</h3>'+(groups.length?groups.slice(0,8).map(function(g){
     var d=new Date(g.t),hh=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
-    return '<div class="sgrp"><div class="sgh"><div><b>'+esc(g.client||'Sans nom')+'</b><small>'+hh+(g.mode==='credit'?' · à crédit':' · payé')+'</small></div><div class="num">'+fmt(g.total)+'</div></div>'+
+    return '<div class="sgrp"><div class="sgh"><div><b>'+esc(g.client||'Sans nom')+'</b><small>'+hh+(g.mode==='credit'?' · à crédit':' · payé')+(S.pin.staff.length?' · par '+esc(g.by||'Patron'):'')+'</small></div><div class="num">'+fmt(g.total)+'</div></div>'+
       g.items.map(function(s){
-        return '<div class="line"><div class="grow">'+esc(s.name)+' ×'+fmtQty(s.qty)+(s.unit&&s.unit!=='pièce'?' '+esc(s.unit):'')+'</div><div class="num">'+fmt(s.amount)+'</div><button class="btn danger sm" data-a="cancelsale" data-id="'+s.id+'" aria-label="Annuler cette ligne">Annuler</button></div>';
+        return '<div class="line"><div class="grow">'+esc(s.name)+' ×'+fmtQty(s.qty)+(s.unit&&s.unit!=='pièce'?' '+esc(s.unit):'')+'</div><div class="num">'+fmt(s.amount)+'</div>'+(isSeller()?'':'<button class="btn danger sm" data-a="cancelsale" data-id="'+s.id+'" aria-label="Annuler cette ligne">Annuler</button>')+'</div>';
       }).join('')+'</div>';
   }).join(''):'<p class="muted">Aucune vente pour l\'instant.</p>')+'</div>';
   return h;
@@ -824,7 +872,7 @@ function vCompta(){
   var repaid=0;S.clients.forEach(function(c){c.entries.forEach(function(e){if(e.type==='pay'&&inPer(e.t))repaid+=e.amount})});
   var gross=rev-cogs,profit=gross-exT,treso=cashIn+repaid-exT;
   var byCat={};exps.forEach(function(x){byCat[x.cat]=(byCat[x.cat]||0)+x.amount});
-  var h=banner();
+  var h=banner()+staffSummary();
   h+='<div class="seg full" role="group" aria-label="Période">'+['day','month','year'].map(function(k){
     return '<button data-a="per" data-p="'+k+'" class="'+(per===k?'on':'')+'">'+({day:'Aujourd\'hui',month:'Ce mois',year:'Cette année'}[k])+'</button>';
   }).join('')+'</div>';
@@ -971,7 +1019,7 @@ function admLoad(pw,done){
   adm.busy=true;adm.err='';
   ctlCall('zb_admin_list',{p_pw:pw}).then(function(j){adm.pw=pw;adm.list=Array.isArray(j)?j:[];adm.busy=false;render()}).catch(function(e){adm.busy=false;adm.err=admErr(e);if(adm.list&&e&&e.status===400)adm.list=null;render()});
 }
-var APP_V='v16';
+var APP_V='v17';
 function vReglages(){
   var c=ctry();
   return '<div class="full"><h2>Réglages</h2></div>'+
@@ -979,6 +1027,7 @@ function vReglages(){
   COUNTRIES.map(function(x){return '<option value="'+x.c+'"'+(x.c===S.country?' selected':'')+'>'+esc(x.n)+' ('+CUR[x.cur].label+')</option>'}).join('')+'</select></div>'+
   '<p class="muted small" style="margin:0">Devise : '+CL()+' · indicatif WhatsApp : +'+c.dial+'. Changer de devise ne convertit pas les montants déjà saisis.</p></div>'+
   '<div class="card"><h3>Ma boutique</h3><div class="field" style="margin:0"><label for="shop2">Nom de la boutique</label><input id="shop2" value="'+esc(S.shop)+'"></div></div>'+
+  pinCard()+
   sbCard()+
   backupCard()+
   cloudCard()+
@@ -988,7 +1037,24 @@ function vReglages(){
 }
 
 var VIEWS={caisse:vCaisse,produits:vProduits,inventaire:vInventaire,credits:vCredits,compta:vCompta,zakat:vZakat,pay:vPay,reglages:vReglages,proprio:vProprio};
+var SELLER_TABS={caisse:1};
+var SELLER_OK={tab:1,lock:1,add:1,dec:1,cunit:1,setq:1,mode:1,validate:1,clearcart:1,tkgo:1,tknew:1,pmode:1,rccopy:1,rcclose:1,base:1};
 function render(){
+  if(!S.pin)S.pin={o:'',staff:[]};
+  if(isSeller()&&tab!=='caisse')tab='caisse';
+  var locked0=needLock(),sel=isSeller();
+  $('#h-lock').hidden=!(pinOn()&&who);
+  $('#h-pay').hidden=locked0||sel;$('#h-set').hidden=locked0||sel;
+  if(locked0){
+    $('#view').innerHTML=vLock();$('#tabs').innerHTML='';
+    var pi=$('#pin');if(pi)setTimeout(function(){try{pi.focus()}catch(e){}},50);
+    return;
+  }
+  if(sel){
+    $('#view').innerHTML=vCaisse();
+    $('#tabs').innerHTML='<button class="tab on" data-a="tab" data-t="caisse" aria-current="page">'+ICONS.caisse+NAMES.caisse+'</button>';
+    return;
+  }
   $('#view').innerHTML=(tab==='pay'||tab==='reglages'||tab==='proprio'?'':licBanner())+(tab==='caisse'?backupBanner():'')+VIEWS[tab]();
   $('#tabs').innerHTML=Object.keys(NAMES).map(function(k){
     return '<button class="tab'+(k===tab?' on':'')+'" data-a="tab" data-t="'+k+'"'+(k===tab?' aria-current="page"':'')+'>'+ICONS[k]+NAMES[k]+'</button>';
@@ -1004,7 +1070,45 @@ function findClient(name){
   return S.clients.filter(function(c){return c.name.trim().toLowerCase()===n})[0];
 }
 var A={
-  tab:function(el){tab=el.dataset.t;render();window.scrollTo(0,0)},
+  tab:function(el){tab=isSeller()?'caisse':el.dataset.t;render();window.scrollTo(0,0)},
+  pinok:function(){
+    var v=(($('#pin')||{value:''}).value||'').trim();
+    if(Date.now()<pinLockUntil){pinMsg='Trop d\'essais. Attends '+Math.ceil((pinLockUntil-Date.now())/1000)+' secondes.';render();return}
+    var h=pinH(v),st=S.pin.staff.filter(function(x){return x.h===h})[0];
+    if(S.pin.o&&h===S.pin.o){who={r:'o',name:'Patron'};pinMsg='';pinTry=0;pinForgot=false}
+    else if(st){who={r:'s',id:st.id,name:st.name};pinMsg='';pinTry=0;pinForgot=false;tab='caisse'}
+    else{pinTry++;if(pinTry>=5){pinLockUntil=Date.now()+30000;pinTry=0;pinMsg='Trop d\'essais. Attends 30 secondes.'}else pinMsg='Code incorrect.'}
+    render();window.scrollTo(0,0)
+  },
+  pinforgot:function(){pinForgot=!pinForgot;render()},
+  pinreset:function(){
+    var c=licNorm(($('#pin-reset')||{value:''}).value);
+    if(c.length===8&&c===licSum(licId(),'PINRESET')){S.pin.o='';who={r:'o',name:'Patron'};pinMsg='';pinForgot=false;save();render();toast('Code patron supprimé. Mets-en un nouveau dans Réglages.')}
+    else{pinMsg='Code de déblocage incorrect.';render()}
+  },
+  lock:function(){who=null;pinMsg='';pinForgot=false;render();window.scrollTo(0,0)},
+  pinset:function(){
+    var v=($('#pin-o')||{value:''}).value.trim();
+    if(!pinOK(v)){toast('Le code doit avoir 4 à 6 chiffres');return}
+    var h=pinH(v);if(S.pin.staff.some(function(x){return x.h===h})){toast('Ce code est déjà utilisé par un vendeur');return}
+    S.pin.o=h;who={r:'o',name:'Patron'};save();render();toast('Code patron activé')
+  },
+  pinchange:function(){
+    var v=($('#pin-o2')||{value:''}).value.trim();
+    if(!pinOK(v)){toast('Le code doit avoir 4 à 6 chiffres');return}
+    var h=pinH(v);if(S.pin.staff.some(function(x){return x.h===h})){toast('Ce code est déjà utilisé par un vendeur');return}
+    S.pin.o=h;save();render();toast('Code patron changé')
+  },
+  pindisable:function(el){if(!sureTap(el,'Sûr ? Plus de code'))return;S.pin.o='';who=null;save();render();toast('Code PIN désactivé')},
+  addstaff:function(){
+    var n=($('#st-name')||{value:''}).value.trim(),v=($('#st-pin')||{value:''}).value.trim();
+    if(!n){toast('Écris le nom du vendeur');return}
+    if(n.toLowerCase()==='patron'||S.pin.staff.some(function(x){return x.name.toLowerCase()===n.toLowerCase()})){toast('Ce nom existe déjà');return}
+    if(!pinOK(v)){toast('Le code doit avoir 4 à 6 chiffres');return}
+    var h=pinH(v);if(pinTaken(h)){toast('Ce code est déjà pris, choisis-en un autre');return}
+    S.pin.staff.push({id:uid(),name:n,h:h});save();render();toast('Vendeur ajouté : '+n)
+  },
+  delstaff:function(el){if(!sureTap(el,'Sûr ?'))return;S.pin.staff=S.pin.staff.filter(function(x){return x.id!==el.dataset.id});save();render();toast('Vendeur retiré')},
   admlogin:function(){var pw=($('#adm-pw')||{value:''}).value.trim();if(!pw){adm.err='Écris le mot de passe.';render();return}if(adm.busy)return;admLoad(pw);render()},
   admrefresh:function(){if(adm.pw)admLoad(adm.pw)},
   admclose:function(){adm.list=null;adm.pw='';adm.err='';adm.q='';tab='caisse';render()},
@@ -1086,7 +1190,7 @@ var A={
       if(q<=0)return;
       var un=sub?p.sub.u:(p.unit||''),amt=money(linePrice(p,sub)*q);total+=amt;labels.push(p.name+' ×'+fmtQty(q)+(un&&un!=='pièce'?' '+un:''));
       p.qty=Math.max(0,r6(p.qty-sq));rlines.push({name:p.name,q:q,unit:un,price:linePrice(p,sub),amount:amt});
-      S.sales.push({id:uid(),t:now,pid:p.id,name:p.name,qty:q,unit:un,sq:sq,amount:amt,cost:p.cost||0,mode:mode,client:cl?cl.name:''});
+      S.sales.push({id:uid(),t:now,pid:p.id,name:p.name,qty:q,unit:un,sq:sq,amount:amt,cost:p.cost||0,mode:mode,client:cl?cl.name:'',by:(who&&who.name&&S.pin.staff.length)?who.name:''});
     });
     if(cl&&mode==='credit'&&total>0)cl.entries.push({t:now,type:'debt',amount:total,note:labels.join(', ')});
     S.lastRc={t:now,client:cl?cl.name:'',phone:cl?cl.phone:(($('#cphone')||{value:''}).value||'').trim(),lines:rlines,total:total,mode:mode,left:(cl&&mode==='credit')?balance(cl):0};
@@ -1289,10 +1393,15 @@ var A={
 };
 document.addEventListener('click',function(e){
   var el=e.target.closest('[data-a]');if(!el||!A[el.dataset.a])return;
+  if(e.target.closest('a[data-a]'))e.preventDefault();
+  var act=el.dataset.a;
+  if(needLock()&&{pinok:1,pinforgot:1,pinreset:1}[act]!==1)return;
+  if(isSeller()&&!SELLER_OK[act])return;
   var LK={cancelsale:1,cancelbuy:1,restoreok:1,validate:1,add:1,dec:1,addprod:1,delprod:1,restock:1,applyinv:1,adddebt:1,pay:1,addexp:1,delexp:1,clearsample:1,clearcart:1,mode:1,tknew:1,tkgo:1,pmode:1,addsup:1,paysup:1,undopay:1};
   if(LK[el.dataset.a]&&locked()){toast('Essai terminé : paie pour continuer');tab='pay';render();return}
   A[el.dataset.a](el);
 });
+document.addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target&&e.target.id==='pin'&&A.pinok)A.pinok()});
 document.addEventListener('change',function(e){
   var t=e.target;
   if(t.dataset&&t.dataset.cq){
@@ -1375,8 +1484,12 @@ document.addEventListener('visibilitychange',function(){if(document.visibilitySt
 (function(){var n=0,t=0;document.addEventListener('click',function(e){
   if(!e.target.closest||!e.target.closest('.brand'))return;
   var now=Date.now();n=(now-t<1500)?n+1:1;t=now;
-  if(n>=5){n=0;tab='proprio';render();window.scrollTo(0,0)}
+  if(n>=5){n=0;if(isSeller()||needLock())return;tab='proprio';render();window.scrollTo(0,0)}
 });})();
+(function(){var hid=0;document.addEventListener('visibilitychange',function(){
+  if(document.visibilityState==='hidden'){hid=Date.now();return}
+  if(pinOn()&&who&&hid&&Date.now()-hid>3*60000){who=null;pinMsg='';render()}
+})})();
 setInterval(syncOutbox,60000);setTimeout(syncOutbox,1500);
 window.ZB={licInfo:licInfo,calcPMP:calcPMP,receiveDelivery:receiveDelivery,syncOutbox:syncOutbox,cloudPut:cloudPut,version:APP_V};
 })();
