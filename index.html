@@ -589,8 +589,12 @@ function impParse(text){
     else{
       r.price=num(parts[1]);r.cost=num(parts[2]);
       var q=qparse(parts[3]||'');r.qty=q.n;r.unit=q.u||'pièce';r.wprice=num(parts[4])||0;
+      var su=normU(parts[5]||''),sn=qn(parts[6]||'');
+      if(su){r.su=su;r.sn=sn;r.sp=num(parts[7])||0}
       var key=r.name.toLowerCase();
       if(!r.price)r.err='prix de vente manquant ou incorrect';
+      else if(r.su&&r.su===r.unit)r.err='la petite unité doit être différente de l\'unité';
+      else if(r.su&&!r.sn)r.err='combien de '+r.su+' dans 1 '+r.unit+' ?';
       else if(names[key])r.err='existe déjà';
       else{r.ok=true;names[key]=1}
     }
@@ -599,13 +603,14 @@ function impParse(text){
   return rows;
 }
 function impCard(){
-  var h='<div class="card"><h3>Importer plusieurs produits</h3><p class="muted small" style="margin:0 0 8px">Écris ou colle <b>un produit par ligne</b> : nom ; prix de vente ; prix d\'achat ; quantité ; prix de gros (facultatif). Tu peux coller depuis Excel ou WhatsApp.</p>'+
-    '<div class="field"><label for="imp-txt">Mes produits</label><textarea id="imp-txt" rows="6" autocomplete="off" spellcheck="false" placeholder="Sucre 50 kg ; 30000 ; 27000 ; 6 tonne ; 28500&#10;Huile 20 L ; 21000 ; 18000 ; 45 bidon">'+esc(impText)+'</textarea></div>'+
+  var h='<div class="card"><h3>Importer plusieurs produits</h3><p class="muted small" style="margin:0 0 8px">Écris ou colle <b>un produit par ligne</b>, avec des <b>;</b> entre les cases :<br>1) nom ; 2) prix de vente d\'<b>1 unité</b> ; 3) prix d\'achat d\'1 unité ; 4) quantité en stock avec son unité ; 5) prix de gros (laisse vide si tu n\'en as pas).<br>Pour vendre aussi en plus petit : 6) la petite unité ; 7) combien dans 1 unité ; 8) prix de la petite unité.</p>'+
+    '<p class="small" style="margin:0 0 8px;padding:8px 10px;border-radius:8px;background:var(--tint)"><b>Exemple :</b> Sucre ; 570000 ; 520000 ; 6 tonne ; ; sac ; 20 ; 30000<br><span class="muted">= le tonne se vend 570000, tu en as 6, et 1 tonne = 20 sacs à 30000 le sac.</span></p>'+
+    '<div class="field"><label for="imp-txt">Mes produits</label><textarea id="imp-txt" rows="6" autocomplete="off" spellcheck="false" placeholder="Sucre ; 570000 ; 520000 ; 6 tonne ; ; sac ; 20 ; 30000&#10;Huile ; 21000 ; 18000 ; 45 bidon">'+esc(impText)+'</textarea></div>'+
     '<button class="btn ghost" data-a="impcheck">Vérifier</button>';
   if(impRows){
     var okN=impRows.filter(function(r){return r.ok}).length;
     h+='<div style="margin-top:12px">'+(impRows.length?impRows.map(function(r){
-      return '<div class="line"><div class="grow"><b>'+(r.ok?'✓ ':'✗ ')+esc(r.name||'(sans nom)')+'</b><small>'+(r.ok?'vente '+fmt(r.price)+(r.cost?' · achat '+fmt(r.cost):'')+' · stock '+esc(fmtQty(r.qty))+(r.unit!=='pièce'?' '+esc(r.unit):'')+(r.wprice?' · gros '+fmt(r.wprice):''):'<span style="color:var(--danger)">'+esc(r.err)+' : ligne ignorée</span>')+'</small></div></div>';
+      return '<div class="line"><div class="grow"><b>'+(r.ok?'✓ ':'✗ ')+esc(r.name||'(sans nom)')+'</b><small>'+(r.ok?'vente '+fmt(r.price)+(r.cost?' · achat '+fmt(r.cost):'')+' · stock '+esc(fmtQty(r.qty))+(r.unit!=='pièce'?' '+esc(r.unit):'')+(r.wprice?' · gros '+fmt(r.wprice):'')+(r.su?' · 1 '+esc(r.unit)+' = '+esc(fmtQty(r.sn))+' '+esc(r.su)+(r.sp?' à '+fmt(r.sp)+' le '+esc(r.su):''):''):'<span style="color:var(--danger)">'+esc(r.err)+' : ligne ignorée</span>')+'</small></div></div>';
     }).join(''):'<p class="muted">Rien à importer : écris au moins une ligne.</p>')+'</div>';
     if(okN)h+='<button class="btn block" style="margin-top:10px" data-a="impgo">Importer '+okN+' produit'+(okN>1?'s':'')+'</button>';
   }
@@ -615,11 +620,14 @@ function vProduits(){
   var h=banner()+alertCard();
   h+='<div class="card"><h3>Ajouter un produit</h3>'+
     '<div class="field"><label for="np-name">Nom</label><input id="np-name" placeholder="Ex. Pagne wax 6 yards"></div>'+
-    '<div class="grid2"><div class="field"><label for="np-price">Prix de vente ('+CL()+')</label><input id="np-price" inputmode="decimal" placeholder="15000"></div>'+
-    '<div class="field"><label for="np-cost">Prix d\'achat ('+CL()+')</label><input id="np-cost" inputmode="decimal" placeholder="11000"></div></div>'+
+    '<div class="grid2"><div class="field"><label for="np-price" id="np-pl">Prix de vente ('+CL()+')</label><input id="np-price" inputmode="decimal" placeholder="15000"></div>'+
+    '<div class="field"><label for="np-cost" id="np-cl">Prix d\'achat ('+CL()+')</label><input id="np-cost" inputmode="decimal" placeholder="11000"></div></div>'+
     '<div class="field"><label for="np-wprice">Prix de gros ('+CL()+', facultatif)</label><input id="np-wprice" inputmode="decimal" placeholder="14000"></div>'+
     '<div class="grid2"><div class="field"><label for="np-qty">Quantité en stock (tu peux écrire « 6 tonne »)</label><input id="np-qty" inputmode="text" autocomplete="off" placeholder="10, 2,5 ou 45 bidon"></div>'+
     '<div class="field"><label for="np-unit">Unité</label><select id="np-unit">'+unitOpts('pièce')+'</select></div></div>'+
+    '<div class="field"><label for="np-subu">Vendre aussi en plus petit ? (ex. le sac, le kg)</label><select id="np-subu"><option value="">— non —</option>'+UNITS.concat(S.customUnits||[]).map(function(u){return '<option>'+esc(u)+'</option>'}).join('')+'</select></div>'+
+    '<div id="np-subbox" hidden><div class="grid2"><div class="field"><label for="np-subn" id="np-snl">1 unité = combien ?</label><input id="np-subn" inputmode="decimal" placeholder="20"></div>'+
+    '<div class="field"><label for="np-subp" id="np-spl">Prix de la petite unité ('+CL()+')</label><input id="np-subp" inputmode="decimal" placeholder="30000"></div></div></div>'+
     '<button class="btn block" data-a="addprod">Ajouter</button></div>';
   h+=impCard();
   h+='<div class="card"><h3>Mes produits ('+S.products.length+')</h3>'+(S.products.length?S.products.map(function(p){
@@ -1188,7 +1196,7 @@ function admLoad(pw,done){
   adm.busy=true;adm.err='';
   ctlCall('zb_admin_list',{p_pw:pw}).then(function(j){adm.pw=pw;adm.list=Array.isArray(j)?j:[];adm.busy=false;render()}).catch(function(e){adm.busy=false;adm.err=admErr(e);if(adm.list&&e&&e.status===400)adm.list=null;render()});
 }
-var APP_V='v20';
+var APP_V='v21';
 function vReglages(){
   var c=ctry();
   return '<div class="full"><h2>Réglages</h2></div>'+
@@ -1371,7 +1379,14 @@ var A={
     var name=$('#np-name').value.trim(),price=num($('#np-price').value);
     if(!name||!price){toast('Nom et prix de vente obligatoires');return}
     var npq=qparse($('#np-qty').value),npu=npq.u||($('#np-unit')||{value:''}).value;if(npq.u)addUnit(npq.u);
-    S.products.push({id:uid(),name:name,price:price,cost:num($('#np-cost').value),qty:npq.n,unit:npu,wprice:num(($('#np-wprice')||{value:''}).value)||0});
+    var np={id:uid(),name:name,price:price,cost:num($('#np-cost').value),qty:npq.n,unit:npu,wprice:num(($('#np-wprice')||{value:''}).value)||0};
+    var su=($('#np-subu')||{value:''}).value,sn=qn(($('#np-subn')||{value:''}).value);
+    if(su){
+      if(su===(npu||'pièce')){toast('La petite unité doit être différente de l\'unité du produit');return}
+      if(!sn){toast('Écris combien de '+su+' il y a dans 1 '+(npu||'unité'));return}
+      np.sub={u:su,n:sn,price:num(($('#np-subp')||{value:''}).value)||0};
+    }
+    S.products.push(np);
     save();render();toast('Produit ajouté');
   },
   delprod:function(el){
@@ -1383,7 +1398,7 @@ var A={
   impgo:function(){
     impText=($('#imp-txt')||{value:impText}).value;var rows=impParse(impText).filter(function(r){return r.ok});
     if(!rows.length){toast('Rien à importer');return}
-    rows.forEach(function(r){if(r.unit!=='pièce')addUnit(r.unit);S.products.push({id:uid(),name:r.name,price:r.price,cost:r.cost,qty:r.qty,unit:r.unit,wprice:r.wprice})});
+    rows.forEach(function(r){if(r.unit!=='pièce')addUnit(r.unit);var np={id:uid(),name:r.name,price:r.price,cost:r.cost,qty:r.qty,unit:r.unit,wprice:r.wprice};if(r.su){addUnit(r.su);np.sub={u:r.su,n:r.sn,price:r.sp||0}}S.products.push(np)});
     impText='';impRows=null;save();render();toast(rows.length+' produit'+(rows.length>1?'s':'')+' importé'+(rows.length>1?'s':''));
   },
   copycat:function(){copyText(catalogueText(),'Catalogue copié','cat')},
@@ -1582,8 +1597,17 @@ document.addEventListener('click',function(e){
 });
 document.addEventListener('input',function(e){if(e.target&&e.target.id==='imp-txt'){impText=e.target.value;impRows=null}});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&menuOpen){menuOpen=false;renderDrawer();return}if(e.key==='Enter'&&e.target&&e.target.id==='pin'&&A.pinok)A.pinok()});
+function npLabels(){
+  var q=$('#np-qty');if(!q||!$('#np-pl'))return;
+  var qa=qparse(q.value),u=qa.u||($('#np-unit')||{value:'pièce'}).value||'pièce',su=($('#np-subu')||{value:''}).value;
+  $('#np-pl').textContent='Prix de vente par '+u+' ('+CL()+')';
+  $('#np-cl').textContent='Prix d\'achat par '+u+' ('+CL()+')';
+  var b=$('#np-subbox');if(b)b.hidden=!su;
+  if(su){$('#np-snl').textContent='1 '+u+' = combien de '+su+' ?';$('#np-spl').textContent='Prix du '+su+' ('+CL()+')'}
+}
+document.addEventListener('input',function(e){if(e.target&&e.target.id==='np-qty')npLabels()});
 document.addEventListener('change',function(e){
-  var t=e.target;
+  var t=e.target;if(t&&(t.id==='np-unit'||t.id==='np-subu'||t.id==='np-qty'))npLabels();
   if(t.dataset&&t.dataset.cq){
     var cp=S.products.filter(function(x){return x.id===t.dataset.cq})[0];if(!cp)return;
     var qa=qparse(t.value),cqv=qa.n;
