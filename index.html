@@ -61,6 +61,14 @@ header.top .brand{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .mitem.on{background:var(--green);color:var(--on-green);border-color:var(--green)}
 .mx{all:unset;cursor:pointer;font-size:22px;padding:4px 10px;border-radius:8px;border:1px solid var(--line)}
 .hday{display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin:14px 0 4px;font-weight:700}
+.faq{border:1px solid var(--line);border-radius:12px;margin-bottom:8px;background:var(--surface)}
+.faq summary{cursor:pointer;list-style:none;padding:14px 14px;font-weight:700;display:flex;justify-content:space-between;gap:10px;align-items:center}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:'+';font-size:20px;line-height:1;color:var(--gold)}
+.faq[open] summary::after{content:'\2212'}
+.faq .fb{padding:0 14px 14px;color:var(--fg)}
+.faq .fb p{margin:0 0 8px}
+.faq .fb ol{margin:0 0 8px;padding-left:20px}
 .htag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:2px 7px;border-radius:99px;background:var(--tint);color:var(--muted);margin-right:6px}
 .hbtn:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 main{padding-top:16px;display:flex;flex-direction:column;gap:14px}
@@ -405,10 +413,10 @@ function renderDrawer(){
   if(!menuOpen||needLock()){d.hidden=true;d.innerHTML='';if(b)b.setAttribute('aria-expanded','false');return}
   var sel=isSeller(),items=[];
   items.push(['tab','historique','Historique','&#128337;']);
-  if(!sel){items.push(['tab','reglages','Réglages','&#9881;']);items.push(['tab','pay','Payer','&#128179;'])}
+  if(!sel){items.push(['tab','reglages','Réglages','&#9881;']);items.push(['tab','pay','Payer','&#128179;']);items.push(['tab','aide','Aide','&#10067;'])}
   items.push([pinOn()?'lock':'locknopin','','Verrouiller','&#128274;']);
   d.innerHTML='<div class="ov" data-a="menuclose"></div><div class="pn" role="dialog" aria-label="Menu"><div class="ph"><b>'+esc(S.shop||'Menu')+(who&&S.pin.staff.length?'<small style="display:block;font-family:var(--body);font-size:13px;color:var(--muted);font-weight:400">Connecté : '+esc(who.name)+'</small>':'')+'</b><button class="mx" data-a="menuclose" aria-label="Fermer le menu">&times;</button></div>'+
-    items.map(function(it){return '<button class="mitem'+(it[0]==='tab'&&tab===it[1]?' on':'')+'"'+({historique:' id="h-hist"',reglages:' id="h-set"',pay:' id="h-pay"'}[it[1]]||'')+' data-a="'+it[0]+'"'+(it[1]?' data-t="'+it[1]+'"':'')+'><span aria-hidden="true">'+it[3]+'</span>'+it[2]+'</button>'}).join('')+'</div>';
+    items.map(function(it){return '<button class="mitem'+(it[0]==='tab'&&tab===it[1]?' on':'')+'"'+({historique:' id="h-hist"',reglages:' id="h-set"',pay:' id="h-pay"',aide:' id="h-aide"'}[it[1]]||'')+' data-a="'+it[0]+'"'+(it[1]?' data-t="'+it[1]+'"':'')+'><span aria-hidden="true">'+it[3]+'</span>'+it[2]+'</button>'}).join('')+'</div>';
   d.hidden=false;if(b)b.setAttribute('aria-expanded','true');
 }
 function dayStart(t){var d=new Date(t);d.setHours(0,0,0,0);return d.getTime()}
@@ -514,6 +522,28 @@ function topCard(sales){
   var dorm=S.products.filter(function(p){return p.qty>0&&!sold[p.id]}).sort(function(a,b){return b.qty*(b.cost||b.price)-a.qty*(a.cost||a.price)}).slice(0,3);
   if(dorm.length&&S.sales.length)h+='<div class="card full"><h3>Sans vente depuis 30 jours</h3><p class="muted small" style="margin:0 0 8px">De l\'argent immobilisé en stock.</p>'+dorm.map(function(p){return '<div class="line"><div class="grow"><b>'+esc(p.name)+'</b><small>'+esc(qTxt(p,p.qty))+' en stock</small></div><div class="num" style="text-align:right">'+fmt(p.qty*(p.cost||p.price))+'</div></div>'}).join('')+'</div>';
   return h;
+}
+
+/* ---------- AIDE ---------- */
+var FAQ=[
+['Comment faire une vente ?','<ol><li>Va dans <b>Caisse</b>.</li><li>Touche les produits que le client achète. Change la quantité si besoin.</li><li>Écris le nom du client (facultatif) et choisis <b>payé</b> ou <b>à crédit</b>.</li><li>Touche <b>Valider la vente</b>.</li></ol><p>Pour servir plusieurs clients en même temps, touche <b>+ Client</b>.</p>'],
+['Vendre en tonne et en sac (gros et détail)','<p>Dans <b>Stock</b>, quand tu ajoutes un produit, choisis l\'unité (par exemple <b>tonne</b>). Puis, dans « Vendre aussi en plus petit », choisis <b>sac</b>, écris combien de sacs il y a dans 1 tonne, et le prix du sac.</p><p>Dans la Caisse, tu as ensuite deux boutons : tonne et sac. Chacun vend à son prix, et le stock reste juste.</p>'],
+['Ajouter beaucoup de produits d\'un coup','<p>Dans <b>Stock</b>, descends jusqu\'à « Importer plusieurs produits ». Écris un produit par ligne, avec des <b>;</b> entre les cases, puis touche <b>Vérifier</b> et <b>Importer</b>.</p>'],
+['Noter une livraison de marchandise','<p>Dans <b>Inventaire</b> > Nouvelle livraison. Le stock augmente et ton prix d\'achat moyen est recalculé. Ton prix de vente ne change pas tout seul. Si tu n\'as pas encore payé le fournisseur, écris son nom : une dette est notée.</p>'],
+['Crédits clients et dettes fournisseurs','<p>Dans <b>Crédits</b>, tu vois qui te doit de l\'argent et à qui tu dois. Une vente « à crédit » crée le crédit toute seule. Quand un client te rembourse, note le remboursement dans sa fiche.</p>'],
+['Savoir quoi racheter','<p>Dans <b>Stock</b>, la carte <b>À racheter bientôt</b> te montre les produits qui vont manquer, avec la quantité conseillée. Elle s\'appuie sur tes ventes des 30 derniers jours. Dans <b>Compta</b>, tu vois tes meilleures ventes.</p>'],
+['Ajouter des vendeurs avec un code PIN','<p>Va dans ☰ > <b>Réglages</b> > « Employés et code PIN ». Choisis ton code patron, puis ajoute chaque vendeur avec son nom et son code. Un vendeur ne voit que la Caisse. Pour verrouiller l\'appli : ☰ > <b>Verrouiller</b>.</p><p>Si tu oublies ton code patron, appelle-nous avec ton ID boutique : on te donne un code de déblocage. Tes données ne sont pas perdues.</p>'],
+['Sauvegarder mes données / changer de téléphone','<p>L\'appli se sauvegarde toute seule quand tu as internet. Dans ☰ > <b>Réglages</b> > « Sauvegarde en ligne », tu trouves ton <b>code de récupération</b>. Garde-le : écris-le ou envoie-le-toi sur WhatsApp. Sur un nouveau téléphone, écris ce code et touche « Restaurer mes données ».</p>'],
+['Payer mon abonnement','<p>Touche ☰ > <b>Payer</b>. Fais le paiement par Orange Money ou Wave au numéro affiché. Envoie la preuve et ton <b>ID boutique</b> par WhatsApp. Tu reçois un code : écris-le dans « J\'ai reçu mon code » et touche <b>Activer</b>.</p>'],
+['Mettre à jour l\'appli','<p>Si une nouveauté n\'apparaît pas : ☰ > <b>Réglages</b> > <b>Mettre à jour l\'appli</b>. Si ça ne change pas, ferme complètement l\'appli et rouvre-la.</p>'],
+['La Zakat de mon commerce','<p>L\'onglet <b>Zakat</b> reprend ton stock et tes crédits clients. Tu écris le reste (argent en caisse, dettes) et il calcule. Pour un doute précis sur les règles, demande à une personne de confiance.</p>']
+];
+function vAide(){
+  var wa='https://wa.me/223'+CONTACT;
+  return '<div class="full"><h2>Aide</h2><p class="muted small" style="margin:0 0 10px">Touche une question pour voir la réponse.</p></div><div class="full">'+
+    FAQ.map(function(f){return '<details class="faq"><summary>'+esc(f[0])+'</summary><div class="fb">'+f[1]+'</div></details>'}).join('')+'</div>'+
+    '<div class="card full" style="margin-top:12px"><h3>Besoin d\'aide ?</h3><p class="muted small" style="margin:0 0 10px">Écris-nous sur WhatsApp. Dis ton ID boutique : <b>'+esc(licFmt(licId()))+'</b>.</p>'+
+    '<a class="btn block" href="'+wa+'" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">Écrire sur WhatsApp ('+CONTACT+')</a></div>';
 }
 function vCaisse(){
   var items=Object.keys(cart).map(function(id){var p=S.products.filter(function(x){return x.id===id})[0];return {p:p,q:cart[id],s:p?lineU(id,p):false}}).filter(function(x){return x.p});
@@ -1196,7 +1226,7 @@ function admLoad(pw,done){
   adm.busy=true;adm.err='';
   ctlCall('zb_admin_list',{p_pw:pw}).then(function(j){adm.pw=pw;adm.list=Array.isArray(j)?j:[];adm.busy=false;render()}).catch(function(e){adm.busy=false;adm.err=admErr(e);if(adm.list&&e&&e.status===400)adm.list=null;render()});
 }
-var APP_V='v21';
+var APP_V='v22';
 function vReglages(){
   var c=ctry();
   return '<div class="full"><h2>Réglages</h2></div>'+
@@ -1213,7 +1243,7 @@ function vReglages(){
   '<button class="btn danger sm" data-a="wipe">Effacer toutes mes données</button></div>';
 }
 
-var VIEWS={caisse:vCaisse,produits:vProduits,inventaire:vInventaire,credits:vCredits,compta:vCompta,zakat:vZakat,pay:vPay,reglages:vReglages,proprio:vProprio,historique:vHistorique};
+var VIEWS={caisse:vCaisse,produits:vProduits,inventaire:vInventaire,credits:vCredits,compta:vCompta,zakat:vZakat,pay:vPay,reglages:vReglages,proprio:vProprio,historique:vHistorique,aide:vAide};
 var SELLER_TABS={caisse:1};
 var SELLER_OK={tab:1,lock:1,menu:1,menuclose:1,histf:1,add:1,dec:1,cunit:1,setq:1,mode:1,validate:1,clearcart:1,tkgo:1,tknew:1,pmode:1,rccopy:1,rcclose:1,base:1};
 function render(){render0();renderDrawer()}
@@ -1232,7 +1262,7 @@ function render0(){
     $('#tabs').innerHTML='<button class="tab'+(tab==='caisse'?' on':'')+'" data-a="tab" data-t="caisse"'+(tab==='caisse'?' aria-current="page"':'')+'>'+ICONS.caisse+NAMES.caisse+'</button>';
     return;
   }
-  $('#view').innerHTML=(tab==='pay'||tab==='reglages'||tab==='proprio'||tab==='historique'?'':licBanner())+(tab==='caisse'?backupBanner():'')+VIEWS[tab]();
+  $('#view').innerHTML=(tab==='pay'||tab==='reglages'||tab==='proprio'||tab==='historique'||tab==='aide'?'':licBanner())+(tab==='caisse'?backupBanner():'')+VIEWS[tab]();
   $('#tabs').innerHTML=Object.keys(NAMES).map(function(k){
     return '<button class="tab'+(k===tab?' on':'')+'" data-a="tab" data-t="'+k+'"'+(k===tab?' aria-current="page"':'')+'>'+ICONS[k]+NAMES[k]+'</button>';
   }).join('');
