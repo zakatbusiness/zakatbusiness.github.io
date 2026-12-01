@@ -543,6 +543,7 @@ function topCard(sales){
 
 /* ---------- AIDE ---------- */
 var FAQ=[
+['Installer l\'appli sur mon téléphone (message rouge de Google)','<p>Si Google affiche « Appli non sécurisée bloquée », <b>ce n\'est pas un virus</b>. C\'est seulement parce que l\'appli est nouvelle. Ne désactive pas Play Protect. Fais plutôt ceci :</p><ol><li>Ouvre le lien de l\'appli dans <b>Chrome</b>.</li><li>Touche les <b>3 points ⋮</b> en haut à droite.</li><li>Choisis <b>« Installer et créer un raccourci »</b> (ou « Ajouter à l\'écran d\'accueil »).</li><li>Touche <b>Créer un raccourci</b>, puis <b>Ajouter</b>.</li></ol><p>L\'icône apparaît sur ton écran. L\'appli marche pareil, même sans internet. Si le raccourci se mélange avec Chrome, cherche l\'icône ZakatBusiness sur ton écran d\'accueil.</p><p>Autre choix : avec le navigateur <b>Samsung Internet</b>, menu > <b>Ajouter à</b> > <b>Écran d\'accueil</b>.</p>'],
 ['Comment faire une vente ?','<ol><li>Va dans <b>Caisse</b>.</li><li>Touche les produits que le client achète. Change la quantité si besoin.</li><li>Écris le nom du client (facultatif) et choisis <b>payé</b> ou <b>à crédit</b>.</li><li>Touche <b>Valider la vente</b>.</li></ol><p>Pour servir plusieurs clients en même temps, touche <b>+ Client</b>.</p>'],
 ['Vendre en tonne et en sac (gros et détail)','<p>Dans <b>Stock</b>, quand tu ajoutes un produit, choisis l\'unité (par exemple <b>tonne</b>). Puis, dans « Vendre aussi en plus petit », choisis <b>sac</b>, écris combien de sacs il y a dans 1 tonne, et le prix du sac.</p><p>Dans la Caisse, tu as ensuite deux boutons : tonne et sac. Chacun vend à son prix, et le stock reste juste.</p>'],
 ['Ajouter beaucoup de produits d\'un coup','<p>Dans <b>Stock</b>, descends jusqu\'à « Importer plusieurs produits ». Écris un produit par ligne, avec des <b>;</b> entre les cases, puis touche <b>Vérifier</b> et <b>Importer</b>.</p>'],
@@ -555,10 +556,15 @@ var FAQ=[
 ['Mettre à jour l\'appli','<p>Si une nouveauté n\'apparaît pas : ☰ > <b>Réglages</b> > <b>Mettre à jour l\'appli</b>. Si ça ne change pas, ferme complètement l\'appli et rouvre-la.</p>'],
 ['La Zakat de mon commerce','<p>L\'onglet <b>Zakat</b> reprend ton stock et tes crédits clients. Tu écris le reste (argent en caisse, dettes) et il calcule. Pour un doute précis sur les règles, demande à une personne de confiance.</p>']
 ];
+function inviteText(){
+  return 'Salam ! Je te recommande ZakatBusiness : une appli simple pour gérer ta caisse, ton stock, tes crédits clients et ta zakat. Elle marche même sans internet. 14 jours gratuits.\n\n1) Ouvre ce lien dans Chrome : https://zakatbusiness.github.io\n2) Touche les 3 points ⋮ puis « Installer et créer un raccourci »\n\nSi Google affiche un message rouge, ce n\'est pas un virus : choisis « Créer un raccourci ». Besoin d\'aide ? Écris-moi sur WhatsApp au '+CONTACT+'.';
+}
 function vAide(){
   var wa='https://wa.me/223'+CONTACT;
   return '<div class="full"><h2>Aide</h2><p class="muted small" style="margin:0 0 10px">Touche une question pour voir la réponse.</p></div><div class="full">'+
     FAQ.map(function(f){return '<details class="faq"><summary>'+esc(f[0])+'</summary><div class="fb">'+f[1]+'</div></details>'}).join('')+'</div>'+
+    '<div class="card full" style="margin-top:12px"><h3>Envoyer l\'appli à quelqu\'un</h3><p class="muted small" style="margin:0 0 10px">Un message prêt avec le lien et les étapes pour installer sans souci.</p>'+
+    '<a class="btn gold block" href="https://wa.me/?text='+encodeURIComponent(inviteText())+'" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">Envoyer sur WhatsApp</a></div>'+
     '<div class="card full" style="margin-top:12px"><h3>Besoin d\'aide ?</h3><p class="muted small" style="margin:0 0 10px">Écris-nous sur WhatsApp. Dis ton ID boutique : <b>'+esc(licFmt(licId()))+'</b>.</p>'+
     '<a class="btn block" href="'+wa+'" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">Écrire sur WhatsApp ('+CONTACT+')</a></div>';
 }
@@ -1243,7 +1249,7 @@ function admLoad(pw,done){
   adm.busy=true;adm.err='';
   ctlCall('zb_admin_list',{p_pw:pw}).then(function(j){adm.pw=pw;adm.list=Array.isArray(j)?j:[];adm.busy=false;render()}).catch(function(e){adm.busy=false;adm.err=admErr(e);if(adm.list&&e&&e.status===400)adm.list=null;render()});
 }
-var APP_V='v23';
+var APP_V='v24';
 function vReglages(){
   var c=ctry();
   return '<div class="full"><h2>Réglages</h2></div>'+
