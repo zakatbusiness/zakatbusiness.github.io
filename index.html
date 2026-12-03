@@ -377,7 +377,7 @@ function vLock(){
   (pinMsg?'<p style="color:var(--bad,#c0392b);margin:0 0 10px">'+esc(pinMsg)+'</p>':'')+
   '<button class="btn block" data-a="pinok">Entrer</button>'+
   '<p style="margin:14px 0 0"><a href="#" data-a="pinforgot" class="small">PIN du patron oublié ?</a></p>';
-  if(pinForgot)h+='<div class="field" style="margin-top:10px"><p class="muted small" style="margin:0 0 8px">Appelle ou écris au '+CONTACT+' avec ton ID boutique <b>'+esc(licFmt(licId()))+'</b>. On te donne un code de déblocage. Tes ventes et ton stock ne sont pas touchés.</p><label for="pin-reset">Code de déblocage</label><input id="pin-reset" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX"></div><button class="btn ghost block" data-a="pinreset">Débloquer</button>';
+  if(pinForgot)h+='<div class="field" style="margin-top:10px"><p class="muted small" style="margin:0 0 8px">Appelle ou écris au '+CONTACT+' avec ton ID boutique <b>'+esc(licFmt(licId()))+'</b>. On te donne un code de déblocage. Tes ventes et ton stock ne sont pas touchés.</p><label for="pin-reset">Code de déblocage</label><input id="pin-reset" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX"></div><button class="btn ghost block" data-a="pinreset">Débloquer</button>';
   return h+'</div>';
 }
 function staffSummary(){
@@ -707,15 +707,11 @@ function vProduits(){
   return h;
 }
 
-var LIC_SECRET='1987f3c171043b3094f5';
 var LIC_A='0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 function cyrb53(str,seed){seed=seed||0;var h1=0xdeadbeef^seed,h2=0x41c6ce57^seed;for(var i=0,ch;i<str.length;i++){ch=str.charCodeAt(i);h1=Math.imul(h1^ch,2654435761);h2=Math.imul(h2^ch,1597334677)}
   h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return 4294967296*(2097151&h2)+(h1>>>0)}
 function b32(n,len){var s='';for(var i=0;i<len;i++){s=LIC_A.charAt(n%32)+s;n=Math.floor(n/32)}return s}
 function licNorm(s){return String(s||'').toUpperCase().replace(/O/g,'0').replace(/[IL]/g,'1').replace(/[^0-9A-Z]/g,'')}
-function licSum(id,p){return b32(cyrb53(LIC_SECRET+'|'+id+'|'+p)%1099511627776,8)}
-function licMake(id,months,day){var p=LIC_A.charAt(months)+b32(day,3);return p+licSum(id,p)}
-function licParse(id,raw){raw=licNorm(raw);if(raw.length!==12)return null;var m=LIC_A.indexOf(raw.charAt(0));if(m<1||m>12)return null;if(licSum(id,raw.slice(0,4))!==raw.slice(4))return null;return {months:m,code:raw}}
 function licFmt(c){return c.replace(/(.{4})(?=.)/g,'$1-')}
 
 /* ---------- SAUVEGARDE / RESTAURATION + ANNULATIONS ---------- */
@@ -765,6 +761,7 @@ function licInfo(){
   var blk=!!(S.ctl&&S.ctl.blocked),stale=now-Math.max(S.lastPing||0,S.installAt||now)>PING_MAX_DAYS*DAY;
   return {now:now,end:end,active:now<end&&!blk&&!stale,expired:now>=end,blocked:blk,stale:stale,paid:paid>now,days:Math.max(0,Math.ceil((end-now)/DAY))};
 }
+var actBusy=false;
 function ctlCall(name,body,ms){
   var c=new AbortController(),to=setTimeout(function(){c.abort()},ms||12000);
   return fetch(CTRL_URL+'/rest/v1/rpc/'+name,{method:'POST',headers:{'apikey':CTRL_KEY,'Authorization':'Bearer '+CTRL_KEY,'Content-Type':'application/json'},body:JSON.stringify(body),signal:c.signal})
@@ -804,7 +801,7 @@ function ctlPing(){
   ctlCall('zb_ping',{p_id:String(S.shopId||''),p_name:S.shop||'',p_country:S.country||''}).then(function(j){
     if(!j||!j.ok)return;
     S.ctl={blocked:!!j.blocked,at:Date.now()};S.lastPing=Date.now();
-    if(Number(j.paid_until)>(S.paidUntil||0))S.paidUntil=Number(j.paid_until);
+    S.paidUntil=Number(j.paid_until)||0;
     save();
     if(before!==licInfo().active||bp!==(S.paidUntil||0))render();
   }).catch(function(){});
@@ -1207,7 +1204,7 @@ function vPay(){
 }
 
 /* ---------- RÉGLAGES ---------- */
-var adm={list:null,err:'',busy:false,q:''};
+var adm={list:null,err:'',busy:false,q:'',code:null};
 function admShort(id){return String(id||'').replace(/-/g,'').slice(0,8).toUpperCase().replace(/^(.{4})/,'$1-')}
 function admStatus(x){
   var now=Date.now(),pu=Number(x.paid_until)||0,tr=new Date(x.created_at).getTime()+TRIAL_DAYS*DAY;
@@ -1217,6 +1214,12 @@ function admStatus(x){
   return '<b style="color:var(--danger)">Essai terminé</b>';
 }
 function admAgo(t){var d=Math.floor((Date.now()-new Date(t).getTime())/DAY);return d<=0?'aujourd\'hui':'il y a '+d+' j'}
+function admCodeBox(id){
+  var c=adm.code;if(!c||c.id!==id)return '';
+  var f=licFmt(c.code),msg=c.kind==='pin'?'Voici ton code de déblocage ZakatBusiness : '+f+'\nDans l\'appli, écris-le à la place du code PIN oublié. Il ne marche qu\'une fois.':'Voici ton code d\'activation ZakatBusiness ('+c.months+' mois) : '+f+'\nDans l\'appli : ☰ > Payer > J\'ai reçu mon code. Il ne marche qu\'une fois, avec internet.';
+  return '<div class="banner" style="margin:10px 0 0;display:block"><b>'+(c.kind==='pin'?'Code PIN':'Code '+c.months+' mois')+' : <span style="letter-spacing:.06em">'+esc(f)+'</span></b>'+
+    '<div class="row" style="margin-top:8px"><button class="btn sm" data-a="admcopy" style="flex:1">Copier</button><a class="btn gold sm" style="flex:1;text-align:center;text-decoration:none" href="https://wa.me/?text='+encodeURIComponent(msg)+'" target="_blank" rel="noopener">WhatsApp</a></div></div>';
+}
 function admRows(){
   var q=(adm.q||'').toLowerCase();
   var rows=(adm.list||[]).filter(function(x){return !q||String(x.name||'').toLowerCase().indexOf(q)>=0||admShort(x.shop_id).toLowerCase().indexOf(q)>=0});
@@ -1225,7 +1228,9 @@ function admRows(){
     return '<div class="card" style="margin:8px 0"><div class="row" style="justify-content:space-between"><b>'+esc(x.name||'(sans nom)')+'</b><span class="muted small">'+admShort(x.shop_id)+'</span></div>'+
       '<p class="muted small" style="margin:2px 0 6px">'+esc(x.country||'')+' · vu '+admAgo(x.last_seen)+' · sauvegarde '+(x.backup_at?admAgo(x.backup_at):'aucune')+' · inscrit le '+new Date(x.created_at).toLocaleDateString('fr-FR')+'</p>'+
       '<p style="margin:0 0 8px">'+admStatus(x)+'</p>'+
-      '<div class="useg" style="margin:0"><button data-a="admblock" data-id="'+esc(x.shop_id)+'" data-b="'+(x.blocked?'0':'1')+'" style="'+(x.blocked?'':'color:var(--danger)')+'">'+(x.blocked?'Débloquer':'Bloquer')+'</button><button data-a="admpay" data-id="'+esc(x.shop_id)+'" data-m="1">+1 mois</button><button data-a="admpay" data-id="'+esc(x.shop_id)+'" data-m="12">+12 mois</button></div></div>';
+      '<div class="useg" style="margin:0"><button data-a="admblock" data-id="'+esc(x.shop_id)+'" data-b="'+(x.blocked?'0':'1')+'" style="'+(x.blocked?'':'color:var(--danger)')+'">'+(x.blocked?'Débloquer':'Bloquer')+'</button><button data-a="admpay" data-id="'+esc(x.shop_id)+'" data-m="1">+1 mois</button><button data-a="admpay" data-id="'+esc(x.shop_id)+'" data-m="12">+12 mois</button></div>'+
+      '<div class="useg" style="margin:8px 0 0"><button data-a="admcode" data-k="lic" data-m="1" data-id="'+esc(x.shop_id)+'">Code 1 mois</button><button data-a="admcode" data-k="lic" data-m="3" data-id="'+esc(x.shop_id)+'">Code 3 mois</button><button data-a="admcode" data-k="lic" data-m="12" data-id="'+esc(x.shop_id)+'">Code 12 mois</button><button data-a="admcode" data-k="pin" data-m="0" data-id="'+esc(x.shop_id)+'">Code PIN</button></div>'+
+      admCodeBox(x.shop_id)+'</div>';
   }).join('');
 }
 function vProprio(){
@@ -1249,7 +1254,7 @@ function admLoad(pw,done){
   adm.busy=true;adm.err='';
   ctlCall('zb_admin_list',{p_pw:pw}).then(function(j){adm.pw=pw;adm.list=Array.isArray(j)?j:[];adm.busy=false;render()}).catch(function(e){adm.busy=false;adm.err=admErr(e);if(adm.list&&e&&e.status===400)adm.list=null;render()});
 }
-var APP_V='v24';
+var APP_V='v25';
 function vReglages(){
   var c=ctry();
   return '<div class="full"><h2>Réglages</h2></div>'+
@@ -1315,8 +1320,14 @@ var A={
   pinforgot:function(){pinForgot=!pinForgot;render()},
   pinreset:function(){
     var c=licNorm(($('#pin-reset')||{value:''}).value);
-    if(c.length===8&&c===licSum(licId(),'PINRESET')){S.pin.o='';who={r:'o',name:'Patron'};pinMsg='';pinForgot=false;save();render();toast('Code patron supprimé. Mets-en un nouveau dans Réglages.')}
-    else{pinMsg='Code de déblocage incorrect.';render()}
+    if(c.length!==12){pinMsg='Code de déblocage incorrect.';render();return}
+    if(navigator.onLine===false){pinMsg='Connecte-toi à internet pour débloquer.';render();return}
+    if(actBusy)return;actBusy=true;
+    ctlCall('zb_redeem',{p_id:String(S.shopId||''),p_code:c,p_kind:'pin'},20000).then(function(j){
+      actBusy=false;
+      if(j&&j.ok){S.pin.o='';who={r:'o',name:'Patron'};pinMsg='';pinForgot=false;save();render();toast('Code patron supprimé. Mets-en un nouveau dans Réglages.')}
+      else{pinMsg='Code de déblocage incorrect ou déjà utilisé.';render()}
+    }).catch(function(){actBusy=false;pinMsg='Pas de connexion. Réessaie avec internet.';render()});
   },
   lock:function(){who=null;menuOpen=false;pinMsg='';pinForgot=false;render();window.scrollTo(0,0)},
   pinset:function(){
@@ -1342,8 +1353,14 @@ var A={
   },
   delstaff:function(el){if(!sureTap(el,'Sûr ?'))return;S.pin.staff=S.pin.staff.filter(function(x){return x.id!==el.dataset.id});save();render();toast('Vendeur retiré')},
   admlogin:function(){var pw=($('#adm-pw')||{value:''}).value.trim();if(!pw){adm.err='Écris le mot de passe.';render();return}if(adm.busy)return;admLoad(pw);render()},
+  admcode:function(el){
+    ctlCall('zb_admin_mkcode',{p_pw:adm.pw,p_id:el.dataset.id,p_months:+el.dataset.m||0,p_kind:el.dataset.k||'lic'}).then(function(j){
+      if(j&&j.code){adm.code={id:el.dataset.id,code:j.code,months:+el.dataset.m||0,kind:el.dataset.k||'lic'};render()}else toast('Code non créé')
+    }).catch(function(e){toast(admErr(e))});
+  },
+  admcopy:function(){var c=adm.code;if(c)copyText(licFmt(c.code),'Code copié')},
   admrefresh:function(){if(adm.pw)admLoad(adm.pw)},
-  admclose:function(){adm.list=null;adm.pw='';adm.err='';adm.q='';tab='caisse';render()},
+  admclose:function(){adm.code=null;adm.list=null;adm.pw='';adm.err='';adm.q='';tab='caisse';render()},
   admblock:function(el){
     var b=el.dataset.b==='1';if(b&&!sureTap(el,'Sûr ?'))return;
     ctlCall('zb_admin_set',{p_pw:adm.pw,p_id:el.dataset.id,p_blocked:b}).then(function(){toast(b?'Utilisateur bloqué':'Utilisateur débloqué');admLoad(adm.pw)}).catch(function(e){toast(admErr(e))});
@@ -1560,12 +1577,15 @@ var A={
     save();render();toast('Livraison annulée · stock et PMP remis');syncOutbox();
   },
   activate:function(){
-    var r=licParse(licId(),($('#lic-code')||{value:''}).value);
-    if(!r){toast('Code invalide. Vérifie les lettres et ton ID boutique');return}
-    if(S.usedCodes.indexOf(r.code)>=0){toast('Ce code a déjà été utilisé');return}
-    var base=Math.max(licInfo().end,Date.now());
-    S.paidUntil=base+r.months*30*DAY;S.usedCodes.push(r.code);save();render();
-    toast('Abonnement activé : '+r.months+' mois');
+    var raw=licNorm(($('#lic-code')||{value:''}).value);
+    if(raw.length!==12){toast('Code invalide : il a 12 lettres et chiffres');return}
+    if(navigator.onLine===false){toast('Connecte-toi à internet pour activer ton code');return}
+    if(actBusy)return;actBusy=true;
+    ctlCall('zb_redeem',{p_id:String(S.shopId||''),p_code:raw,p_kind:'lic'},20000).then(function(j){
+      actBusy=false;
+      if(j&&j.ok){S.paidUntil=Number(j.paid_until)||S.paidUntil;S.ctl={blocked:false,at:Date.now()};S.lastPing=Date.now();save();render();toast('Abonnement activé : '+j.months+' mois')}
+      else toast('Code invalide ou déjà utilisé. Vérifie les caractères et ton ID boutique')
+    }).catch(function(){actBusy=false;toast('Pas de connexion. Réessaie avec internet')});
   },
   sbsave:function(){
     var u=$('#sb-url').value.trim().replace(/\/+$/,''),k=$('#sb-key').value.trim();
