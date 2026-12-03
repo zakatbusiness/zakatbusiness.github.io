@@ -1204,7 +1204,7 @@ function vPay(){
 }
 
 /* ---------- RÉGLAGES ---------- */
-var adm={list:null,err:'',busy:false,q:'',code:null};
+var adm={list:null,err:'',busy:false,q:'',code:null,pwOpen:false};
 function admShort(id){return String(id||'').replace(/-/g,'').slice(0,8).toUpperCase().replace(/^(.{4})/,'$1-')}
 function admStatus(x){
   var now=Date.now(),pu=Number(x.paid_until)||0,tr=new Date(x.created_at).getTime()+TRIAL_DAYS*DAY;
@@ -1245,7 +1245,13 @@ function vProprio(){
   h+='<p class="muted small" style="margin:0 0 8px">'+n+' utilisateur'+(n>1?'s':'')+' · '+bl+' bloqué'+(bl>1?'s':'')+'</p>'+
      (adm.err?'<p style="color:var(--danger);margin:0 0 8px">'+esc(adm.err)+'</p>':'')+
      '<div class="field"><input id="adm-q" placeholder="Chercher un nom ou un ID" value="'+esc(adm.q)+'"></div>'+
-     '<div class="row"><button class="btn ghost sm" data-a="admrefresh">Actualiser</button><button class="btn ghost sm" data-a="admclose">Fermer</button></div></div>'+
+     '<div class="row"><button class="btn ghost sm" data-a="admrefresh">Actualiser</button><button class="btn ghost sm" data-a="admclose">Fermer</button><button class="btn ghost sm" data-a="admpwopen">Mot de passe</button></div>'+
+     (adm.pwOpen?'<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><h3 style="margin:0 0 8px;font-size:1rem">Changer le mot de passe propriétaire</h3>'+
+       '<div class="field"><label for="adm-new">Nouveau mot de passe (8 caractères minimum)</label><input id="adm-new" type="password" autocomplete="off"></div>'+
+       '<div class="field"><label for="adm-new2">Répète le nouveau mot de passe</label><input id="adm-new2" type="password" autocomplete="off"></div>'+
+       '<p class="muted small" style="margin:0 0 8px">Écris-le sur papier avant de valider. Sans lui, tu ne peux plus ouvrir cet espace.</p>'+
+       '<div class="row"><button class="btn block" data-a="admpwsave" style="flex:1">Changer le mot de passe</button><button class="btn ghost" data-a="admpwopen">Annuler</button></div></div>':'')+
+     '</div>'+
      '<div id="adm-list">'+admRows()+'</div>';
   return h;
 }
@@ -1254,7 +1260,7 @@ function admLoad(pw,done){
   adm.busy=true;adm.err='';
   ctlCall('zb_admin_list',{p_pw:pw}).then(function(j){adm.pw=pw;adm.list=Array.isArray(j)?j:[];adm.busy=false;render()}).catch(function(e){adm.busy=false;adm.err=admErr(e);if(adm.list&&e&&e.status===400)adm.list=null;render()});
 }
-var APP_V='v25';
+var APP_V='v26';
 function vReglages(){
   var c=ctry();
   return '<div class="full"><h2>Réglages</h2></div>'+
@@ -1358,9 +1364,20 @@ var A={
       if(j&&j.code){adm.code={id:el.dataset.id,code:j.code,months:+el.dataset.m||0,kind:el.dataset.k||'lic'};render()}else toast('Code non créé')
     }).catch(function(e){toast(admErr(e))});
   },
+  admpwopen:function(){adm.pwOpen=!adm.pwOpen;adm.err='';render()},
+  admpwsave:function(el){
+    var a=($('#adm-new')||{value:''}).value.trim(),b=($('#adm-new2')||{value:''}).value.trim();
+    if(a.length<8){toast('Au moins 8 caractères');return}
+    if(a!==b){toast('Les deux mots de passe sont différents');return}
+    if(a===adm.pw){toast('Choisis un mot de passe différent de l\'ancien');return}
+    if(!sureTap(el,'Sûr ? Touche encore'))return;
+    ctlCall('zb_admin_setpw',{p_pw:adm.pw,p_new:a}).then(function(j){
+      if(j&&j.ok){adm.pw=a;adm.pwOpen=false;render();toast('Mot de passe changé')}else toast('Non modifié')
+    }).catch(function(e){toast(e&&e.status===400?'Refusé : mot de passe trop court ou incorrect':'Pas de connexion à internet')});
+  },
   admcopy:function(){var c=adm.code;if(c)copyText(licFmt(c.code),'Code copié')},
   admrefresh:function(){if(adm.pw)admLoad(adm.pw)},
-  admclose:function(){adm.code=null;adm.list=null;adm.pw='';adm.err='';adm.q='';tab='caisse';render()},
+  admclose:function(){adm.pwOpen=false;adm.code=null;adm.list=null;adm.pw='';adm.err='';adm.q='';tab='caisse';render()},
   admblock:function(el){
     var b=el.dataset.b==='1';if(b&&!sureTap(el,'Sûr ?'))return;
     ctlCall('zb_admin_set',{p_pw:adm.pw,p_id:el.dataset.id,p_blocked:b}).then(function(){toast(b?'Utilisateur bloqué':'Utilisateur débloqué');admLoad(adm.pw)}).catch(function(e){toast(admErr(e))});
@@ -1368,6 +1385,7 @@ var A={
   admpay:function(el){
     var x=(adm.list||[]).filter(function(r){return r.shop_id===el.dataset.id})[0];if(!x)return;
     var m=+el.dataset.m,base=Math.max(Number(x.paid_until)||0,Date.now());
+    if(m>=12&&!sureTap(el,'Sûr ? +12 mois'))return;
     ctlCall('zb_admin_set',{p_pw:adm.pw,p_id:x.shop_id,p_blocked:!!x.blocked,p_paid:Math.round(base+m*30*DAY)}).then(function(){toast('+'+m+' mois ajouté'+(m>1?'s':''));admLoad(adm.pw)}).catch(function(e){toast(admErr(e))});
   },
   add:function(el){
