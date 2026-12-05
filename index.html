@@ -554,7 +554,8 @@ var FAQ=[
 ['Sauvegarder mes données / changer de téléphone','<p>L\'appli se sauvegarde toute seule quand tu as internet. Dans ☰ > <b>Réglages</b> > « Sauvegarde en ligne », tu trouves ton <b>code de récupération</b>. Garde-le : écris-le ou envoie-le-toi sur WhatsApp. Sur un nouveau téléphone, écris ce code et touche « Restaurer mes données ».</p>'],
 ['Payer mon abonnement','<p>Touche ☰ > <b>Payer</b>. Fais le paiement par Orange Money ou Wave au numéro affiché. Envoie la preuve et ton <b>ID boutique</b> par WhatsApp. Tu reçois un code : écris-le dans « J\'ai reçu mon code » et touche <b>Activer</b>.</p>'],
 ['Mettre à jour l\'appli','<p>Si une nouveauté n\'apparaît pas : ☰ > <b>Réglages</b> > <b>Mettre à jour l\'appli</b>. Si ça ne change pas, ferme complètement l\'appli et rouvre-la.</p>'],
-['La Zakat de mon commerce','<p>L\'onglet <b>Zakat</b> reprend ton stock et tes crédits clients. Tu écris le reste (argent en caisse, dettes) et il calcule. Pour un doute précis sur les règles, demande à une personne de confiance.</p>']
+['La Zakat de mon commerce','<p>L\'onglet <b>Zakat</b> reprend ton stock et tes crédits clients. Tu écris le reste (argent en caisse, dettes) et il calcule. Pour un doute précis sur les règles, demande à une personne de confiance.</p>'],
+['Mes données sont-elles privées ?','<p>Tes ventes, ton stock et tes crédits sont dans <b>ton téléphone</b>. Si tu actives la sauvegarde en ligne, tu peux la <b>protéger avec une phrase secrète</b> (Réglages > Sauvegarde en ligne > Protéger ma sauvegarde). Elle est alors verrouillée : personne ne peut la lire, pas même le propriétaire de ZakatBusiness.</p><p><b>Écris ta phrase sur papier.</b> Si tu l\'oublies, la sauvegarde en ligne ne peut plus être ouverte.</p>']
 ];
 function inviteText(){
   return 'Salam ! Je te recommande ZakatBusiness : une appli simple pour gérer ta caisse, ton stock, tes crédits clients et ta zakat. Elle marche même sans internet. 14 jours gratuits.\n\nPour l\'installer :\n1) Ouvre ce lien dans Chrome : https://zakatbusiness.github.io\n2) En haut à droite, touche l\'icône ⬇️ (ou les 3 points ⋮ puis « Installer l\'application »), puis « Installer »\n3) Si Google affiche un avertissement, n\'aie pas peur : l\'appli est nouvelle. Touche « Plus de détails » puis « Installer quand même ».\n\nBesoin d\'aide ? Écris-moi sur WhatsApp au '+CONTACT+'.';
@@ -716,7 +717,7 @@ function licFmt(c){return c.replace(/(.{4})(?=.)/g,'$1-')}
 
 /* ---------- SAUVEGARDE / RESTAURATION + ANNULATIONS ---------- */
 var pendingRestore=null;
-var KEEP_KEYS=['shopId','installAt','paidUntil','usedCodes','lastSeen','outbox','sb','lastBackup','ctl','lastPing','tickets','ti','cloud'];
+var KEEP_KEYS=['shopId','installAt','paidUntil','usedCodes','lastSeen','outbox','sb','lastBackup','ctl','lastPing','tickets','ti','cloud','bk'];
 function backupData(){var o={};Object.keys(S).forEach(function(k){if(KEEP_KEYS.indexOf(k)<0)o[k]=S[k]});o._zb=1;o._at=Date.now();return o}
 function validBackup(d){
   if(!d||d._zb!==1||!Array.isArray(d.products)||!Array.isArray(d.sales)||!Array.isArray(d.clients))return false;
@@ -767,14 +768,36 @@ function ctlCall(name,body,ms){
   return fetch(CTRL_URL+'/rest/v1/rpc/'+name,{method:'POST',headers:{'apikey':CTRL_KEY,'Authorization':'Bearer '+CTRL_KEY,'Content-Type':'application/json'},body:JSON.stringify(body),signal:c.signal})
    .then(function(r){clearTimeout(to);return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}if(!r.ok)throw {status:r.status,body:j};return j})});
 }
+var BK_IT=200000;
+function bkOK(){return !!(window.crypto&&crypto.subtle&&window.TextEncoder)}
+function b64enc(buf){var a=new Uint8Array(buf),s='',i;for(i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);return btoa(s)}
+function b64dec(t){var b=atob(t),a=new Uint8Array(b.length),i;for(i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a}
+function bkDerive(pass,saltB64){
+  return crypto.subtle.importKey('raw',new TextEncoder().encode(String(pass)),'PBKDF2',false,['deriveBits'])
+   .then(function(k){return crypto.subtle.deriveBits({name:'PBKDF2',salt:b64dec(saltB64),iterations:BK_IT,hash:'SHA-256'},k,256)})
+   .then(b64enc);
+}
+function bkKey(rawB64){return crypto.subtle.importKey('raw',b64dec(rawB64),'AES-GCM',false,['encrypt','decrypt'])}
+function bkEncrypt(obj,bk){
+  var iv=crypto.getRandomValues(new Uint8Array(12));
+  return bkKey(bk.key).then(function(k){return crypto.subtle.encrypt({name:'AES-GCM',iv:iv},k,new TextEncoder().encode(JSON.stringify(obj)))})
+   .then(function(ct){return {zbenc:1,v:1,salt:bk.salt,iv:b64enc(iv),ct:b64enc(ct)}});
+}
+function bkDecrypt(env,rawB64){
+  return bkKey(rawB64).then(function(k){return crypto.subtle.decrypt({name:'AES-GCM',iv:b64dec(env.iv)},k,b64dec(env.ct))})
+   .then(function(buf){return JSON.parse(new TextDecoder().decode(buf))});
+}
 function cloudPut(force){
   if(cloudBusy||S.sample)return;
   if(navigator.onLine===false){if(force)toast('Pas de connexion à internet');return}
   var id=String(S.shopId||'');if(!id||(S.ctl&&S.ctl.blocked))return;
+  if(S.bk&&!bkOK()){if(force)toast('Ce navigateur ne peut pas protéger la sauvegarde');return}
   cloudBusy=true;
-  ctlCall('zb_backup_put',{p_id:id,p_data:backupData()},25000).then(function(j){
+  var data=backupData();
+  (S.bk?bkEncrypt(data,S.bk):Promise.resolve(data)).then(function(payload){
+   return ctlCall('zb_backup_put',{p_id:id,p_data:payload},25000)}).then(function(j){
     cloudBusy=false;
-    if(j&&j.ok){S.cloud={at:Date.now(),size:j.size};cloudDirty=false;save(true);if(tab==='reglages')render();if(force)toast('Sauvegarde en ligne faite')}
+    if(j&&j.ok){S.cloud={at:Date.now(),size:j.size};if(S.bk&&!S.bk.ok)S.bk.ok=1;cloudDirty=false;save(true);if(tab==='reglages')render();if(force)toast('Sauvegarde en ligne faite')}
     else if(j&&j.err==='unknown'){ctlPing();if(force)toast('Réessaie dans quelques secondes')}
     else if(force)toast(j&&j.err==='blocked'?'Accès suspendu':'Sauvegarde impossible')
   }).catch(function(){cloudBusy=false;if(force)toast('Sauvegarde impossible : pas de connexion')});
@@ -784,14 +807,23 @@ function cloudAgeText(){
   var d=new Date(S.cloud.at),n=Math.floor((Date.now()-S.cloud.at)/DAY);
   return 'Dernière sauvegarde en ligne : '+(n<=0?'aujourd\'hui à '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2):'il y a '+n+' jour'+(n>1?'s':''))+' ('+Math.max(1,Math.round((S.cloud.size||0)/1024))+' Ko).';
 }
+function bkBox(){
+  if(S.bk)return '<div class="banner" style="display:block;margin:12px 0 0"><b>🔒 Sauvegarde protégée par ta phrase secrète</b><div class="small" style="margin-top:4px">'+(S.bk.ok?'Même le propriétaire de ZakatBusiness ne peut pas lire tes données en ligne.':'En attente d\'internet pour protéger ta sauvegarde en ligne.')+' Si tu oublies ta phrase, la sauvegarde en ligne ne peut plus être ouverte.</div></div>';
+  return '<div style="margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line)"><h3 style="margin:0 0 6px;font-size:1rem">Protéger ma sauvegarde</h3>'+
+    '<p class="muted small" style="margin:0 0 8px">Choisis une phrase secrète. Ta sauvegarde en ligne sera verrouillée : personne d\'autre ne pourra la lire, même pas nous. Écris-la sur papier : sans elle, impossible de restaurer.</p>'+
+    '<div class="field"><label for="bk-pass">Phrase secrète (8 caractères minimum)</label><input id="bk-pass" type="password" autocomplete="off"></div>'+
+    '<div class="field"><label for="bk-pass2">Répète la phrase secrète</label><input id="bk-pass2" type="password" autocomplete="off"></div>'+
+    '<button class="btn gold sm" data-a="bkon">Protéger ma sauvegarde</button></div>';
+}
 function cloudCard(){
   return '<div class="card"><h3>Sauvegarde en ligne</h3>'+
     '<p style="margin:0 0 8px">'+cloudAgeText()+'</p>'+
     '<p class="muted small" style="margin:0 0 10px">Ton appli sauvegarde toute seule tes données quand tu as internet. Si tu perds ton téléphone, tu retrouves tout avec ton code de récupération.</p>'+
-    '<button class="btn sm" data-a="cloudnow">Sauvegarder maintenant</button>'+
+    '<button class="btn sm" data-a="cloudnow">Sauvegarder maintenant</button>'+bkBox()+
     '<div class="field" style="margin:14px 0 6px"><label for="rc-code">Mon code de récupération (garde-le : écris-le ou envoie-le-toi sur WhatsApp)</label><input id="rc-code" readonly value="'+esc(S.shopId||'')+'" onfocus="this.select()"></div>'+
     '<button class="btn ghost sm" data-a="cloudcopy">Copier mon code</button>'+
     '<div class="field" style="margin:14px 0 6px"><label for="cr-code">Nouveau téléphone ? Écris ton code de récupération</label><input id="cr-code" autocomplete="off" autocapitalize="off" placeholder="Code de récupération"></div>'+
+    '<div class="field" style="margin:6px 0 6px"><label for="cr-pass">Phrase secrète (seulement si tu as protégé ta sauvegarde)</label><input id="cr-pass" type="password" autocomplete="off"></div>'+
     '<button class="btn danger sm" data-a="cloudrestore">Restaurer mes données depuis ce code</button>'+
     '<p class="muted small" style="margin:8px 0 0">La restauration remplace les données de ce téléphone.</p></div>';
 }
@@ -1260,7 +1292,7 @@ function admLoad(pw,done){
   adm.busy=true;adm.err='';
   ctlCall('zb_admin_list',{p_pw:pw}).then(function(j){adm.pw=pw;adm.list=Array.isArray(j)?j:[];adm.busy=false;render()}).catch(function(e){adm.busy=false;adm.err=admErr(e);if(adm.list&&e&&e.status===400)adm.list=null;render()});
 }
-var APP_V='v27';
+var APP_V='v28';
 function vReglages(){
   var c=ctry();
   return '<div class="full"><h2>Réglages</h2></div>'+
@@ -1396,6 +1428,16 @@ var A={
   },
   dec:function(el){var id=el.dataset.id;cart[id]=r3((cart[id]||0)-1);if(cart[id]<=0)delete cart[id];render()},
   cloudnow:function(){cloudPut(true)},
+  bkon:function(el){
+    var a=($('#bk-pass')||{value:''}).value,b=($('#bk-pass2')||{value:''}).value;
+    if(!bkOK()){toast('Ce navigateur ne peut pas protéger la sauvegarde');return}
+    if(a.length<8){toast('Au moins 8 caractères');return}
+    if(a!==b){toast('Les deux phrases sont différentes');return}
+    if(!sureTap(el,'Sûr ? Si tu l\'oublies, tout est perdu'))return;
+    var salt=b64enc(crypto.getRandomValues(new Uint8Array(16)));
+    toast('Protection en cours…');
+    bkDerive(a,salt).then(function(key){S.bk={salt:salt,key:key,at:Date.now(),ok:0};save();render();cloudPut(true)}).catch(function(){toast('Protection impossible')});
+  },
   cloudcopy:function(){copyText(String(S.shopId||''),'Code copié','rc-code')},
   cloudrestore:function(el){
     var raw=(($('#cr-code')||{value:''}).value||'').trim().toLowerCase().replace(/\s/g,'');
@@ -1403,12 +1445,22 @@ var A={
     if(raw.length<8){toast('Écris ton code de récupération');return}
     if(navigator.onLine===false){toast('Connecte-toi à internet');return}
     if(!sureTap(el,'Sûr ? Ça remplace tes données'))return;
+    var phrase=($('#cr-pass')||{value:''}).value,newBk=null;
     ctlCall('zb_backup_get',{p_id:raw}).then(function(j){
-      if(!j||!j.data){toast('Aucune sauvegarde trouvée pour ce code');return}
-      var d=j.data;if(!validBackup(d)){toast('Sauvegarde invalide');return}
+      if(!j||!j.data){toast('Aucune sauvegarde trouvée pour ce code');return null}
+      if(j.data.zbenc===1){
+        if(!phrase){toast('Cette sauvegarde est protégée : écris ta phrase secrète');return null}
+        if(!bkOK()){toast('Ce navigateur ne peut pas ouvrir une sauvegarde protégée');return null}
+        return bkDerive(phrase,j.data.salt).then(function(key){newBk={salt:j.data.salt,key:key,at:Date.now(),ok:1};return bkDecrypt(j.data,key)}).catch(function(){toast('Phrase secrète incorrecte');return null});
+      }
+      return j.data;
+    }).then(function(d){
+      if(!d)return;
+      if(!validBackup(d)){toast('Sauvegarde invalide');return}
       var keep={};KEEP_KEYS.forEach(function(k){keep[k]=S[k]});
       var n=Object.assign({},d,keep);delete n._zb;delete n._at;n.shopId=raw;
       ['expenses','inventories','purchases','outbox','usedCodes','suppliers'].forEach(function(k){if(!Array.isArray(n[k]))n[k]=[]});
+      if(newBk)n.bk=newBk;
       S=n;S.sample=false;S.lastBackup=Date.now();S.cloud={at:Date.now(),size:0};ensureMetals();tkReset();save(true);render();toast('Données restaurées');ctlPing();
     }).catch(function(){toast('Pas de connexion à internet')});
   },
@@ -1668,7 +1720,7 @@ var A={
   },
   wipe:function(el){
     if(el.dataset.sure!=='1'){el.dataset.sure='1';el.textContent='Sûr ? Tout sera effacé';return}
-    var country=S.country;S={sample:false,shop:'Ma boutique',country:country,base:'silver',products:[],sales:[],clients:[],suppliers:[],cash:0,debts:0,expenses:[],inventories:[],purchases:[],outbox:[],sb:S.sb,shopId:S.shopId,installAt:S.installAt,paidUntil:S.paidUntil,usedCodes:S.usedCodes,lastSeen:S.lastSeen,lastBackup:S.lastBackup,ctl:S.ctl,lastPing:S.lastPing};tkReset();
+    var country=S.country;S={sample:false,shop:'Ma boutique',country:country,base:'silver',products:[],sales:[],clients:[],suppliers:[],cash:0,debts:0,expenses:[],inventories:[],purchases:[],outbox:[],sb:S.sb,shopId:S.shopId,installAt:S.installAt,paidUntil:S.paidUntil,usedCodes:S.usedCodes,lastSeen:S.lastSeen,lastBackup:S.lastBackup,ctl:S.ctl,lastPing:S.lastPing,bk:S.bk,cloud:S.cloud};tkReset();
     ensureMetals();cart={};save();render();toast('Données effacées');
   },
   clearsample:function(){
