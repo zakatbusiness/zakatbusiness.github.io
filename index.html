@@ -583,6 +583,7 @@ function vCaisse(){
   tkStash();
   h+='<div class="card"><h3>Nouvelle vente</h3>';
   h+='<div class="useg" style="margin:0 0 12px">'+tk.map(function(t,i){var n=Object.keys(t.cart||{}).length;return '<button data-a="tkgo" data-i="'+i+'" class="'+(i===ti?'on':'')+'">'+esc((i===ti?custName:t.name)||('Client '+(i+1)))+(n?' · '+n:'')+'</button>'}).join('')+'<button data-a="tknew">+ Client</button></div>';
+  if(tk.length>1)h+='<div class="row" style="margin:-4px 0 12px;gap:8px"><button class="btn ghost" data-a="tkdel">Retirer ce client</button><button class="btn ghost" data-a="tkone">Garder 1 seul client</button></div>';
   if(S.products.some(function(p){return p.wprice>0}))h+='<div class="seg" style="margin-bottom:12px" role="group" aria-label="Type de prix"><button data-a="pmode" data-m="d" class="'+(pm==='d'?'on':'')+'">Prix détail</button><button data-a="pmode" data-m="g" class="'+(pm==='g'?'on':'')+'">Prix de gros</button></div>';
   h+='<div class="field" style="margin-bottom:12px"><label for="cname">Client'+(mode==='credit'?' (obligatoire)':' (facultatif)')+'</label><input id="cname" list="clist" placeholder="Ex. Aminata Traoré" autocomplete="off" value="'+esc(custName)+'"><datalist id="clist">'+S.clients.map(function(c){return '<option value="'+esc(c.name)+'">'}).join('')+'</datalist></div>';
   h+='<div class="field" style="margin-bottom:12px"><label for="cphone">Téléphone du client (pour le reçu WhatsApp, facultatif)</label><input id="cphone" inputmode="tel" autocomplete="off" placeholder="Numéro local" value="'+esc(custPhone)+'"></div>';
@@ -1292,7 +1293,7 @@ function admLoad(pw,done){
   adm.busy=true;adm.err='';
   ctlCall('zb_admin_list',{p_pw:pw}).then(function(j){adm.pw=pw;adm.list=Array.isArray(j)?j:[];adm.busy=false;render()}).catch(function(e){adm.busy=false;adm.err=admErr(e);if(adm.list&&e&&e.status===400)adm.list=null;render()});
 }
-var APP_V='v28';
+var APP_V='v29';
 function vReglages(){
   var c=ctry();
   return '<div class="full"><h2>Réglages</h2></div>'+
@@ -1311,7 +1312,7 @@ function vReglages(){
 
 var VIEWS={caisse:vCaisse,produits:vProduits,inventaire:vInventaire,credits:vCredits,compta:vCompta,zakat:vZakat,pay:vPay,reglages:vReglages,proprio:vProprio,historique:vHistorique,aide:vAide};
 var SELLER_TABS={caisse:1};
-var SELLER_OK={tab:1,lock:1,menu:1,menuclose:1,histf:1,add:1,dec:1,cunit:1,setq:1,mode:1,validate:1,clearcart:1,tkgo:1,tknew:1,pmode:1,rccopy:1,rcclose:1,base:1};
+var SELLER_OK={tab:1,lock:1,menu:1,menuclose:1,histf:1,add:1,dec:1,cunit:1,setq:1,mode:1,validate:1,clearcart:1,tkgo:1,tknew:1,tkdel:1,tkone:1,pmode:1,rccopy:1,rcclose:1,base:1};
 function render(){render0();renderDrawer()}
 function render0(){
   if(!S.pin)S.pin={o:'',staff:[]};
@@ -1488,6 +1489,8 @@ var A={
     cart[p.id]=q;render();
   },
   clearcart:function(){endTicket();render()},
+  tkdel:function(el){if(Object.keys(cart).length&&!sureTap(el,'Sûr ? Panier perdu'))return;endTicket();save();render()},
+  tkone:function(el){if(!sureTap(el,'Sûr ? Tout fermer'))return;tkReset();save();render()},
   tknew:function(){tkStash();tk.push({cart:{},cartU:{},mode:'cash',name:''});tkLoad(tk.length-1);save();render()},
   tkgo:function(el){tkStash();tkLoad(+el.dataset.i);save();render()},
   mode:function(el){mode=el.dataset.m;render()},
@@ -1734,7 +1737,7 @@ document.addEventListener('click',function(e){
   if(act==='tab'||act==='lock'||act==='locknopin')menuOpen=false;
   if(needLock()&&{pinok:1,pinforgot:1,pinreset:1}[act]!==1)return;
   if(isSeller()&&!SELLER_OK[act])return;
-  var LK={impgo:1,cancelsale:1,cancelbuy:1,restoreok:1,validate:1,add:1,dec:1,addprod:1,delprod:1,restock:1,applyinv:1,adddebt:1,pay:1,addexp:1,delexp:1,clearsample:1,clearcart:1,mode:1,tknew:1,tkgo:1,pmode:1,addsup:1,paysup:1,undopay:1};
+  var LK={impgo:1,cancelsale:1,cancelbuy:1,restoreok:1,validate:1,add:1,dec:1,addprod:1,delprod:1,restock:1,applyinv:1,adddebt:1,pay:1,addexp:1,delexp:1,clearsample:1,clearcart:1,mode:1,tknew:1,tkgo:1,tkdel:1,tkone:1,pmode:1,addsup:1,paysup:1,undopay:1};
   if(LK[el.dataset.a]&&locked()){toast('Essai terminé : paie pour continuer');tab='pay';render();return}
   A[el.dataset.a](el);
 });
