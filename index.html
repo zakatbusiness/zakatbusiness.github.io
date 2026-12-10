@@ -251,6 +251,7 @@ if(!S.expenses)S.expenses=[];
 if(!S.inventories)S.inventories=[];
 if(!S.suppliers)S.suppliers=[];
 if(!S.pin)S.pin={o:'',staff:[]};
+if(!S.pinLock)S.pinLock={f:0,u:0};
 if(!S.country)S.country='ML';
 if(!S.base)S.base='silver';
 if(!S.purchases)S.purchases=[];if(!S.outbox)S.outbox=[];if(!S.sb)S.sb={url:'',key:''};if(!S.shopId)S.shopId=uuid();
@@ -362,18 +363,32 @@ function copyText(text,okMsg,fieldId){
 /* ---------- CAISSE ---------- */
 
 /* ---------- EMPLOYÉS / CODE PIN ---------- */
-var who=null,pinMsg='',pinLockUntil=0,pinTry=0,pinForgot=false;
+var who=null,pinMsg='',pinForgot=false;
 function pinH(v){return cyrb53('zbpin|'+String(v)).toString(36)}
 function pinOn(){return !!(S.pin&&S.pin.o)}
 function needLock(){return pinOn()&&!who}
 function isSeller(){return !!(who&&who.r==='s')}
 function byName(s){return s.by||'Patron'}
 function myOnly(list){return isSeller()?list.filter(function(s){return byName(s)===who.name}):list}
-function pinOK(v){return /^\d{4,6}$/.test(String(v||'').trim())}
-function pinTaken(h){return S.pin.o===h||S.pin.staff.some(function(x){return x.h===h})}
+var PIN_IT=120000;
+function pinOK(v){return /^\d{4,8}$/.test(String(v||'').trim())}
+function pinWeak(v){v=String(v||'');if(/^(\d)\1+$/.test(v))return true;var a=true,d=true,i;for(i=1;i<v.length;i++){if(+v[i]!==(+v[i-1]+1)%10)a=false;if(+v[i]!==(+v[i-1]+9)%10)d=false}return a||d}
+function pinProb(v){v=String(v||'').trim();if(!pinOK(v))return 'Le code doit avoir 4 à 8 chiffres';if(pinWeak(v))return 'Code trop facile (0000, 1234…). Choisis-en un autre';return ''}
+function pinBytesHex(b){return Array.prototype.map.call(new Uint8Array(b),function(x){return ('0'+x.toString(16)).slice(-2)}).join('')}
+function pinSalt(){if(!S.pin.salt){var a=new Uint8Array(16);crypto.getRandomValues(a);S.pin.salt=pinBytesHex(a)}var out=new Uint8Array(16);for(var i=0;i<16;i++)out[i]=parseInt(S.pin.salt.substr(i*2,2),16);return out}
+function pinCand(v){var l=pinH(v);
+  if(!(window.crypto&&crypto.subtle))return Promise.resolve({n:l,l:l});
+  var salt=pinSalt();
+  return crypto.subtle.importKey('raw',new TextEncoder().encode('zbpin|'+String(v)),'PBKDF2',false,['deriveBits'])
+   .then(function(k){return crypto.subtle.deriveBits({name:'PBKDF2',salt:salt,iterations:PIN_IT,hash:'SHA-256'},k,256)})
+   .then(function(b){return {n:'p2:'+pinBytesHex(b),l:l}})}
+function pinHit(h,c){return !!h&&(h===c.n||h===c.l)}
+function pinTaken(c){return pinHit(S.pin.o,c)||S.pin.staff.some(function(x){return pinHit(x.h,c)})}
+function pinLockLeft(){var u=(S.pinLock&&S.pinLock.u)||0;return Math.max(0,u-Date.now())}
+function pinWaitTxt(ms){var s2=Math.ceil(ms/1000);return s2>=120?Math.ceil(s2/60)+' minutes':s2+' secondes'}
 function vLock(){
   var h='<div class="card full" style="max-width:420px;margin:30px auto"><h3>Code PIN</h3><p class="muted small" style="margin:0 0 12px">'+esc(S.shop||'Ma boutique')+' : écris ton code pour entrer.</p>'+
-  '<div class="field"><label for="pin">Mon code (4 à 6 chiffres)</label><input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="••••"></div>'+
+  '<div class="field"><label for="pin">Mon code (4 à 8 chiffres)</label><input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="••••"></div>'+
   (pinMsg?'<p style="color:var(--bad,#c0392b);margin:0 0 10px">'+esc(pinMsg)+'</p>':'')+
   '<button class="btn block" data-a="pinok">Entrer</button>'+
   '<p style="margin:14px 0 0"><a href="#" data-a="pinforgot" class="small">PIN du patron oublié ?</a></p>';
@@ -393,15 +408,15 @@ function pinCard(){
   var h='<div class="card"><h3>Employés et code PIN</h3>';
   if(!pinOn()){
     return h+'<p class="muted small" style="margin:0 0 10px">Protège ton appli : tu es le patron, avec un code que toi seul connais. Tes vendeurs auront leur propre code et ne verront que la Caisse (pas tes marges, ton stock d\'achat, tes dettes ni la Zakat).</p>'+
-    '<div class="field"><label for="pin-o">Code patron (4 à 6 chiffres)</label><input id="pin-o" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></div>'+
+    '<div class="field"><label for="pin-o">Code patron (4 à 8 chiffres)</label><input id="pin-o" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></div>'+
     '<button class="btn" data-a="pinset">Activer le code patron</button></div>';
   }
   h+='<p style="margin:0 0 10px"><b>Code patron actif ✓</b></p>';
   h+=S.pin.staff.length?S.pin.staff.map(function(x){return '<div class="line"><div class="grow">'+esc(x.name)+'<small>vendeur</small></div><button class="btn danger sm" data-a="delstaff" data-id="'+x.id+'">Retirer</button></div>'}).join(''):'<p class="muted small" style="margin:0 0 10px">Aucun vendeur pour l\'instant.</p>';
   h+='<div class="field" style="margin-top:10px"><label for="st-name">Nom du vendeur</label><input id="st-name" autocomplete="off" placeholder="Ex. Awa"></div>'+
-     '<div class="field"><label for="st-pin">Code du vendeur (4 à 6 chiffres)</label><input id="st-pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></div>'+
+     '<div class="field"><label for="st-pin">Code du vendeur (4 à 8 chiffres)</label><input id="st-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></div>'+
      '<button class="btn" data-a="addstaff">Ajouter ce vendeur</button>'+
-     '<div class="field" style="margin-top:16px"><label for="pin-o2">Changer mon code patron</label><input id="pin-o2" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="Nouveau code"></div>'+
+     '<div class="field" style="margin-top:16px"><label for="pin-o2">Changer mon code patron</label><input id="pin-o2" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="Nouveau code"></div>'+
      '<div class="row"><button class="btn ghost" data-a="pinchange">Changer mon code</button><button class="btn ghost" data-a="lock">Verrouiller maintenant</button></div>'+
      '<div style="margin-top:12px"><button class="btn danger sm" data-a="pindisable">Désactiver le code PIN</button></div></div>';
   return h;
@@ -718,7 +733,7 @@ function licFmt(c){return c.replace(/(.{4})(?=.)/g,'$1-')}
 
 /* ---------- SAUVEGARDE / RESTAURATION + ANNULATIONS ---------- */
 var pendingRestore=null;
-var KEEP_KEYS=['shopId','installAt','paidUntil','usedCodes','lastSeen','outbox','sb','lastBackup','ctl','lastPing','tickets','ti','cloud','bk'];
+var KEEP_KEYS=['pinLock','shopId','installAt','paidUntil','usedCodes','lastSeen','outbox','sb','lastBackup','ctl','lastPing','tickets','ti','cloud','bk'];
 function backupData(){var o={};Object.keys(S).forEach(function(k){if(KEEP_KEYS.indexOf(k)<0)o[k]=S[k]});o._zb=1;o._at=Date.now();return o}
 function validBackup(d){
   if(!d||d._zb!==1||!Array.isArray(d.products)||!Array.isArray(d.sales)||!Array.isArray(d.clients))return false;
@@ -1293,7 +1308,7 @@ function admLoad(pw,done){
   adm.busy=true;adm.err='';
   ctlCall('zb_admin_list',{p_pw:pw}).then(function(j){adm.pw=pw;adm.list=Array.isArray(j)?j:[];adm.busy=false;render()}).catch(function(e){adm.busy=false;adm.err=admErr(e);if(adm.list&&e&&e.status===400)adm.list=null;render()});
 }
-var APP_V='v29';
+var APP_V='v30';
 function vReglages(){
   var c=ctry();
   return '<div class="full"><h2>Réglages</h2></div>'+
@@ -1316,6 +1331,7 @@ var SELLER_OK={tab:1,lock:1,menu:1,menuclose:1,histf:1,add:1,dec:1,cunit:1,setq:
 function render(){render0();renderDrawer()}
 function render0(){
   if(!S.pin)S.pin={o:'',staff:[]};
+if(!S.pinLock)S.pinLock={f:0,u:0};
   if(isSeller()&&tab!=='caisse'&&tab!=='historique')tab='caisse';
   var locked0=needLock(),sel=isSeller();
   $('#h-menu').hidden=locked0;if(locked0)menuOpen=false;
@@ -1349,12 +1365,17 @@ var A={
   locknopin:function(){tab='reglages';render();window.scrollTo(0,0);toast('Active d\'abord un code patron pour pouvoir verrouiller')},
   pinok:function(){
     var v=(($('#pin')||{value:''}).value||'').trim();
-    if(Date.now()<pinLockUntil){pinMsg='Trop d\'essais. Attends '+Math.ceil((pinLockUntil-Date.now())/1000)+' secondes.';render();return}
-    var h=pinH(v),st=S.pin.staff.filter(function(x){return x.h===h})[0];
-    if(S.pin.o&&h===S.pin.o){who={r:'o',name:'Patron'};pinMsg='';pinTry=0;pinForgot=false}
-    else if(st){who={r:'s',id:st.id,name:st.name};pinMsg='';pinTry=0;pinForgot=false;tab='caisse'}
-    else{pinTry++;if(pinTry>=5){pinLockUntil=Date.now()+30000;pinTry=0;pinMsg='Trop d\'essais. Attends 30 secondes.'}else pinMsg='Code incorrect.'}
-    render();window.scrollTo(0,0)
+    var left=pinLockLeft();
+    if(left>0){pinMsg='Trop d\'essais. Attends '+pinWaitTxt(left)+'.';render();return}
+    pinCand(v).then(function(c){
+      var st=S.pin.staff.filter(function(x){return pinHit(x.h,c)})[0];
+      if(pinHit(S.pin.o,c)){S.pin.o=c.n;who={r:'o',name:'Patron'};pinMsg='';pinForgot=false;S.pinLock={f:0,u:0}}
+      else if(st){st.h=c.n;who={r:'s',id:st.id,name:st.name};pinMsg='';pinForgot=false;tab='caisse';S.pinLock={f:0,u:0}}
+      else{var f=((S.pinLock&&S.pinLock.f)||0)+1,u=0;
+        if(f%5===0){var w=Math.min(3600,30*Math.pow(2,f/5-1));u=Date.now()+w*1000;pinMsg='Trop d\'essais. Attends '+pinWaitTxt(w*1000)+'.'}else pinMsg='Code incorrect.';
+        S.pinLock={f:f,u:u}}
+      save();render();window.scrollTo(0,0)
+    })
   },
   pinforgot:function(){pinForgot=!pinForgot;render()},
   pinreset:function(){
@@ -1370,25 +1391,28 @@ var A={
   },
   lock:function(){who=null;menuOpen=false;pinMsg='';pinForgot=false;render();window.scrollTo(0,0)},
   pinset:function(){
-    var v=($('#pin-o')||{value:''}).value.trim();
-    if(!pinOK(v)){toast('Le code doit avoir 4 à 6 chiffres');return}
-    var h=pinH(v);if(S.pin.staff.some(function(x){return x.h===h})){toast('Ce code est déjà utilisé par un vendeur');return}
-    S.pin.o=h;who={r:'o',name:'Patron'};save();render();toast('Code patron activé')
+    var v=($('#pin-o')||{value:''}).value.trim(),pb=pinProb(v);
+    if(pb){toast(pb);return}
+    pinCand(v).then(function(c){
+      if(S.pin.staff.some(function(x){return pinHit(x.h,c)})){toast('Ce code est déjà utilisé par un vendeur');return}
+      S.pin.o=c.n;who={r:'o',name:'Patron'};save();render();toast('Code patron activé')})
   },
   pinchange:function(){
-    var v=($('#pin-o2')||{value:''}).value.trim();
-    if(!pinOK(v)){toast('Le code doit avoir 4 à 6 chiffres');return}
-    var h=pinH(v);if(S.pin.staff.some(function(x){return x.h===h})){toast('Ce code est déjà utilisé par un vendeur');return}
-    S.pin.o=h;save();render();toast('Code patron changé')
+    var v=($('#pin-o2')||{value:''}).value.trim(),pb=pinProb(v);
+    if(pb){toast(pb);return}
+    pinCand(v).then(function(c){
+      if(S.pin.staff.some(function(x){return pinHit(x.h,c)})){toast('Ce code est déjà utilisé par un vendeur');return}
+      S.pin.o=c.n;save();render();toast('Code patron changé')})
   },
   pindisable:function(el){if(!sureTap(el,'Sûr ? Plus de code'))return;S.pin.o='';who=null;save();render();toast('Code PIN désactivé')},
   addstaff:function(){
     var n=($('#st-name')||{value:''}).value.trim(),v=($('#st-pin')||{value:''}).value.trim();
     if(!n){toast('Écris le nom du vendeur');return}
     if(n.toLowerCase()==='patron'||S.pin.staff.some(function(x){return x.name.toLowerCase()===n.toLowerCase()})){toast('Ce nom existe déjà');return}
-    if(!pinOK(v)){toast('Le code doit avoir 4 à 6 chiffres');return}
-    var h=pinH(v);if(pinTaken(h)){toast('Ce code est déjà pris, choisis-en un autre');return}
-    S.pin.staff.push({id:uid(),name:n,h:h});save();render();toast('Vendeur ajouté : '+n)
+    var pb=pinProb(v);if(pb){toast(pb);return}
+    pinCand(v).then(function(c){
+      if(pinTaken(c)){toast('Ce code est déjà pris, choisis-en un autre');return}
+      S.pin.staff.push({id:uid(),name:n,h:c.n});save();render();toast('Vendeur ajouté : '+n)})
   },
   delstaff:function(el){if(!sureTap(el,'Sûr ?'))return;S.pin.staff=S.pin.staff.filter(function(x){return x.id!==el.dataset.id});save();render();toast('Vendeur retiré')},
   admlogin:function(){var pw=($('#adm-pw')||{value:''}).value.trim();if(!pw){adm.err='Écris le mot de passe.';render();return}if(adm.busy)return;admLoad(pw);render()},
