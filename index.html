@@ -167,6 +167,11 @@ textarea{min-height:120px;resize:vertical}
   .tab{flex-direction:row;justify-content:flex-start;gap:12px;font-size:15px;padding:11px 14px}
   #toast{bottom:28px}
 }
+#prt{display:none}
+@media print{html,body{background:#fff!important}body>*:not(#prt){display:none!important}#prt{display:block;color:#000;font:12px/1.4 Arial,sans-serif;padding:8px}
+#prt h1{font-size:20px;margin:0 0 2px}#prt .sub{color:#444;margin:0 0 12px}#prt table{width:100%;border-collapse:collapse}
+#prt th,#prt td{border:1px solid #888;padding:4px 6px;text-align:left}#prt th{background:#eee}#prt td.n{text-align:right;white-space:nowrap}#prt tr{page-break-inside:avoid}
+#prt .tot{margin-top:10px;font-weight:700;font-size:14px}#prt .ft{margin-top:14px;color:#666;font-size:10px}}
 </style>
 </head>
 <body>
@@ -1308,10 +1313,11 @@ function admLoad(pw,done){
   adm.busy=true;adm.err='';
   ctlCall('zb_admin_list',{p_pw:pw}).then(function(j){adm.pw=pw;adm.list=Array.isArray(j)?j:[];adm.busy=false;render()}).catch(function(e){adm.busy=false;adm.err=admErr(e);if(adm.list&&e&&e.status===400)adm.list=null;render()});
 }
-var APP_V='v30';
+var APP_V='v31';
 function vReglages(){
   var c=ctry();
   return '<div class="full"><h2>Réglages</h2></div>'+
+  vExport()+
   '<div class="card"><h3>Pays et devise</h3><div class="field"><label for="country">Pays</label><select id="country">'+
   COUNTRIES.map(function(x){return '<option value="'+x.c+'"'+(x.c===S.country?' selected':'')+'>'+esc(x.n)+' ('+CUR[x.cur].label+')</option>'}).join('')+'</select></div>'+
   '<p class="muted small" style="margin:0">Devise : '+CL()+' · indicatif WhatsApp : +'+c.dial+'. Changer de devise ne convertit pas les montants déjà saisis.</p></div>'+
@@ -1325,6 +1331,46 @@ function vReglages(){
   '<button class="btn danger sm" data-a="wipe">Effacer toutes mes données</button></div>';
 }
 
+/* ---------- Export et impression ---------- */
+var EXW={sales:'Ventes',exp:'Dépenses',cred:'Crédits clients',stock:'Stock',sup:'Dettes fournisseurs'};
+var EXP={day:"Aujourd'hui",week:'7 derniers jours',month:'Ce mois',all:'Tout'};
+function exFrom(p){var n=new Date();if(p==='day')return new Date(n.getFullYear(),n.getMonth(),n.getDate()).getTime();if(p==='week')return Date.now()-7*864e5;if(p==='month')return new Date(n.getFullYear(),n.getMonth(),1).getTime();return 0}
+function exDate(t){var d=new Date(t),z=function(x){return ('0'+x).slice(-2)};return z(d.getDate())+'/'+z(d.getMonth()+1)+'/'+d.getFullYear()+' '+z(d.getHours())+':'+z(d.getMinutes())}
+function exData(what,p){
+  var f=exFrom(p),r={title:EXW[what],head:[],rows:[],num:[],total:''};
+  if(what==='sales'){
+    r.head=['Date','Produit','Quantité','Unité','Montant','Gain','Paiement','Client','Vendeur'];r.num=[2,4,5];
+    var a=0,g=0;S.sales.filter(function(x){return x.t>=f}).sort(function(x,y){return x.t-y.t}).forEach(function(x){
+      var gain=x.amount-cogsOf(x);a+=x.amount;g+=gain;
+      r.rows.push([exDate(x.t),x.name,x.qty,x.unit||'',x.amount,gain,x.mode==='credit'?'Crédit':'Comptant',x.client||'',x.by||'Patron'])});
+    r.total='Total des ventes : '+fmt(a)+' · Gain : '+fmt(g)+' · '+r.rows.length+' ligne(s)'}
+  else if(what==='exp'){
+    r.head=['Date','Catégorie','Montant','Note'];r.num=[2];var e=0;
+    S.expenses.filter(function(x){return x.t>=f}).sort(function(x,y){return x.t-y.t}).forEach(function(x){e+=x.amount;r.rows.push([exDate(x.t),x.cat||'',x.amount,x.note||''])});
+    r.total='Total des dépenses : '+fmt(e)}
+  else if(what==='cred'){
+    r.head=['Client','Téléphone','Reste à payer'];r.num=[2];var c=0;
+    S.clients.filter(function(x){return balance(x)>0}).sort(function(x,y){return balance(y)-balance(x)}).forEach(function(x){c+=balance(x);r.rows.push([x.name,x.phone||'',balance(x)])});
+    r.total='Total dû par les clients : '+fmt(c)}
+  else if(what==='stock'){
+    r.head=['Produit','Quantité','Unité',"Prix de vente","Prix d'achat",'Valeur du stock'];r.num=[1,3,4,5];var v=0;
+    S.products.slice().sort(function(x,y){return x.name.localeCompare(y.name)}).forEach(function(x){var val=(x.qty||0)*(x.cost||0);v+=val;r.rows.push([x.name,x.qty,x.unit||'',x.price,x.cost||0,val])});
+    r.total='Valeur du stock (prix d\'achat) : '+fmt(v)}
+  else{
+    r.head=['Fournisseur','Reste à payer'];r.num=[1];var d2=0;
+    (S.suppliers||[]).filter(function(x){return balance(x)>0}).sort(function(x,y){return balance(y)-balance(x)}).forEach(function(x){d2+=balance(x);r.rows.push([x.name,balance(x)])});
+    r.total='Total à payer aux fournisseurs : '+fmt(d2)}
+  return r}
+function exCsv(r){
+  var q=function(v){v=String(v==null?'':v);return /[;"\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  return '\ufeff'+[r.head].concat(r.rows).map(function(l){return l.map(q).join(';')}).join('\r\n')+'\r\n'}
+function exSel(){var w=($('#ex-what')||{value:'sales'}).value,p=($('#ex-per')||{value:'month'}).value;return {w:EXW[w]?w:'sales',p:EXP[p]?p:'month'}}
+function exName(w,ext){var n=new Date(),z=function(x){return ('0'+x).slice(-2)};return 'zakatbusiness-'+w+'-'+n.getFullYear()+'-'+z(n.getMonth()+1)+'-'+z(n.getDate())+'.'+ext}
+function vExport(){
+  return '<div class="card"><h3>Exporter et imprimer</h3><p class="muted small" style="margin:0 0 10px">Sors tes chiffres en fichier Excel ou sur papier (PDF).</p>'+
+  '<div class="field"><label for="ex-what">Quoi ?</label><select id="ex-what">'+Object.keys(EXW).map(function(k){return '<option value="'+k+'">'+EXW[k]+'</option>'}).join('')+'</select></div>'+
+  '<div class="field"><label for="ex-per">Période (ventes et dépenses)</label><select id="ex-per">'+Object.keys(EXP).map(function(k){return '<option value="'+k+'"'+(k==='month'?' selected':'')+'>'+EXP[k]+'</option>'}).join('')+'</select></div>'+
+  '<div class="row" style="gap:8px"><button class="btn" data-a="exxl">Excel (CSV)</button><button class="btn ghost" data-a="exprint">Imprimer / PDF</button></div></div>'}
 var VIEWS={caisse:vCaisse,produits:vProduits,inventaire:vInventaire,credits:vCredits,compta:vCompta,zakat:vZakat,pay:vPay,reglages:vReglages,proprio:vProprio,historique:vHistorique,aide:vAide};
 var SELLER_TABS={caisse:1};
 var SELLER_OK={tab:1,lock:1,menu:1,menuclose:1,histf:1,add:1,dec:1,cunit:1,setq:1,mode:1,validate:1,clearcart:1,tkgo:1,tknew:1,tkdel:1,tkone:1,pmode:1,rccopy:1,rcclose:1,base:1};
@@ -1513,6 +1559,20 @@ var A={
     cart[p.id]=q;render();
   },
   clearcart:function(){endTicket();render()},
+  exxl:function(){var x=exSel(),r=exData(x.w,x.p);
+    if(!r.rows.length){toast('Rien à exporter pour cette période');return}
+    try{var b=new Blob([exCsv(r)],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=exName(x.w,'csv');document.body.appendChild(a);a.click();
+      setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},1500);toast('Fichier Excel prêt : regarde tes téléchargements')}catch(e){toast("Impossible de créer le fichier")}},
+  exprint:function(){var x=exSel(),r=exData(x.w,x.p);
+    if(!r.rows.length){toast('Rien à imprimer pour cette période');return}
+    var old=$('#prt');if(old)old.remove();
+    var h='<h1>'+esc(S.shop||'ZakatBusiness')+'</h1><p class="sub">'+esc(r.title)+((x.w==='sales'||x.w==='exp')?' · '+esc(EXP[x.p]):'')+' · édité le '+exDate(Date.now())+'</p><table><thead><tr>'+
+      r.head.map(function(c){return '<th>'+esc(c)+'</th>'}).join('')+'</tr></thead><tbody>'+
+      r.rows.map(function(l){return '<tr>'+l.map(function(v,i){var isn=r.num.indexOf(i)>=0;return '<td'+(isn?' class="n"':'')+'>'+esc(isn&&typeof v==='number'?fmtNum(v):v)+'</td>'}).join('')+'</tr>'}).join('')+
+      '</tbody></table><p class="tot">'+esc(r.total)+'</p><p class="ft">ZakatBusiness</p>';
+    var d=document.createElement('div');d.id='prt';d.innerHTML=h;document.body.appendChild(d);
+    var done=function(){var e=$('#prt');if(e)e.remove();window.removeEventListener('afterprint',done)};
+    window.addEventListener('afterprint',done);setTimeout(function(){try{window.print()}catch(e){toast("L'impression n'est pas disponible ici")}},80)},
   tkdel:function(el){if(Object.keys(cart).length&&!sureTap(el,'Sûr ? Panier perdu'))return;endTicket();save();render()},
   tkone:function(el){if(!sureTap(el,'Sûr ? Tout fermer'))return;tkReset();save();render()},
   tknew:function(){tkStash();tk.push({cart:{},cartU:{},mode:'cash',name:''});tkLoad(tk.length-1);save();render()},
