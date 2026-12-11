@@ -184,7 +184,8 @@ textarea{min-height:120px;resize:vertical}
 #prt .fa .ar{margin-top:14px;font-size:13px;font-weight:700}#prt .fa .ar u{font-weight:400;color:#111;text-decoration:none;border-bottom:1px dotted #1b4fa0;display:block;min-height:22px;margin-top:2px}
 #prt .fa .sg{display:flex;justify-content:space-between;margin-top:34px;font-weight:700;font-style:italic}#prt .fa .sg small{display:block;font-weight:400;font-style:normal;color:#444}
 #prt .fa .ft{margin-top:16px;color:#888;font-size:9px;text-align:center}
-@media print{html,body{background:#fff!important}body>*:not(#prt){display:none!important}#prt{display:block;color:#000;font:12px/1.4 Arial,sans-serif;padding:8px}
+@page{size:A4;margin:9mm}
+@media print{#prt .fa .sg{margin-top:26px}html,body{background:#fff!important}body>*:not(#prt){display:none!important}#prt{display:block;color:#000;font:12px/1.4 Arial,sans-serif;padding:8px}
 #prt h1{font-size:20px;margin:0 0 2px}#prt .sub{color:#444;margin:0 0 12px}#prt table{width:100%;border-collapse:collapse}
 #prt th,#prt td{border:1px solid #888;padding:4px 6px;text-align:left}#prt th{background:#eee}#prt td.n{text-align:right;white-space:nowrap}#prt tr{page-break-inside:avoid}
 #prt .tot{margin-top:10px;font-weight:700;font-size:14px}#prt .ft{margin-top:14px;color:#666;font-size:10px}}
@@ -1338,7 +1339,7 @@ function admLoad(pw,done){
   adm.busy=true;adm.err='';
   ctlCall('zb_admin_list',{p_pw:pw}).then(function(j){adm.pw=pw;adm.list=Array.isArray(j)?j:[];adm.busy=false;render()}).catch(function(e){adm.busy=false;adm.err=admErr(e);if(adm.list&&e&&e.status===400)adm.list=null;render()});
 }
-var APP_V='v35';
+var APP_V='v36';
 function vReglages(){
   var c=ctry();
   return '<div class="full"><h2>Réglages</h2></div>'+
@@ -1439,17 +1440,17 @@ function moneyWords(x){
   return t.charAt(0).toUpperCase()+t.slice(1)}
 function docHtml(d){
   var rows=d.lines.map(function(l){return '<tr><td class="c">'+esc(fmtQty(l.qty)+(l.unit&&l.unit!=='pièce'?' '+l.unit:''))+'</td><td>'+esc(l.name)+'</td><td class="n">'+fmtNum(l.price)+'</td><td class="n">'+fmtNum(r2(l.qty*l.price))+'</td></tr>'}).join('');
-  for(var i=d.lines.length;i<14;i++)rows+='<tr><td>&nbsp;</td><td></td><td></td><td></td></tr>';
+  for(var i=d.lines.length;i<24;i++)rows+='<tr><td>&nbsp;</td><td></td><td></td><td></td></tr>';
   var tels=[S.shopTel,S.shopTel2].filter(Boolean).join(' / '),dev=d.kind==='DEV',tot=docTotal(d);
   return '<div class="fa"><div class="bx"><div class="nm">'+esc(S.shop||'Ma boutique')+'</div>'+(S.shopAct?'<div class="ac">'+esc(S.shopAct)+'</div>':'')+
    (S.shopOwner?'<div class="ow">Chez '+esc(S.shopOwner)+'</div>':'')+((S.shopAdr||tels)?'<div class="ad">'+esc(S.shopAdr||'')+(S.shopAdr&&tels?' · ':'')+(tels?'Tél. : '+esc(tels):'')+'</div>':'<div style="height:8px"></div>')+'</div>'+
    '<div class="r1"><div>'+(dev?'DEVIS':'FACTURE')+' N° '+esc(d.no)+'</div><div>'+(S.shopCity?esc(S.shopCity)+', le ':'Le ')+docDay(d.t)+'</div></div>'+
    '<div class="doit">Doit : '+esc(d.client)+(d.phone?' · '+esc(d.phone):'')+'</div>'+
-   '<table><thead><tr><th style="width:15%">QUANTITÉ</th><th>DÉSIGNATION</th><th style="width:19%">P. UNIT.</th><th style="width:21%">MONTANT</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+   '<div class="tw"><table><thead><tr><th style="width:15%">QUANTITÉ</th><th>DÉSIGNATION</th><th style="width:19%">P. UNIT.</th><th style="width:21%">MONTANT</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
    '<div class="tt"><span>TOTAL</span><span>'+esc(fmt(tot))+'</span></div>'+
    (d.note?'<div style="margin-top:8px;font-size:12px;color:#111">'+esc(d.note)+'</div>':'')+
    '<div class="ar">Arrêté '+(dev?'le présent devis':'la présente facture')+' à la somme de :<u>'+esc(moneyWords(tot))+'</u></div>'+
-   '<div class="sg"><div>'+(dev?'Pour accord':'Pour acquit')+'</div><div>Le Fournisseur'+(d.by?'<small>'+esc(d.by)+'</small>':'')+'</div></div>'+
+   '<div class="sp"></div><div class="sg"><div>'+(dev?'Pour accord':'Pour acquit')+'</div><div>Le Fournisseur'+(d.by?'<small>'+esc(d.by)+'</small>':'')+'</div></div>'+
    (dev?'<div class="ft" style="font-size:11px;color:#555">Devis valable 15 jours.</div>':'')+
    '<div class="ft">Établi avec ZakatBusiness</div></div>'}
 function docPrint(d){var old=$('#prt');if(old)old.remove();var e=document.createElement('div');e.id='prt';e.innerHTML=docHtml(d);document.body.appendChild(e);
