@@ -663,7 +663,7 @@ function vCaisse(){
     return '<div class="sgrp"><div class="sgh"><div><b>'+esc(g.client||'Sans nom')+'</b><small>'+hh+(g.mode==='credit'?' · à crédit':' · payé')+(S.pin.staff.length?' · par '+esc(g.by||'Patron'):'')+'</small></div><div class="num">'+fmt(g.total)+'</div></div>'+
       g.items.map(function(s){
         return '<div class="line"><div class="grow">'+esc(s.name)+' ×'+fmtQty(s.qty)+(s.unit&&s.unit!=='pièce'?' '+esc(s.unit):'')+'</div><div class="num">'+fmt(s.amount)+'</div>'+(isSeller()?'':'<button class="btn danger sm" data-a="cancelsale" data-id="'+s.id+'" aria-label="Annuler cette ligne">Annuler</button>')+'</div>';
-      }).join('')+'</div>';
+      }).join('')+'<div class="row" style="margin-top:8px"><button class="btn ghost sm" data-a="grpfac" data-t="'+g.t+'" data-c="'+esc(g.client)+'">Facture PDF</button></div></div>';
   }).join(''):'<p class="muted">Aucune vente pour l\'instant.</p>')+'</div>';
   return h;
 }
@@ -1085,7 +1085,7 @@ function rcLink(r){
 function rcCard(){
   var r=S.lastRc;if(!r||Date.now()-r.t>2*864e5)return '';
   return '<div class="card"><h3>Reçu de la dernière vente</h3><p style="margin:0 0 8px"><b>'+esc(r.client||'Sans nom')+'</b> · '+fmt(r.total)+(r.mode==='credit'?' · à crédit':' · payé')+'</p>'+
-    '<div class="row"><a class="btn gold sm" href="'+rcLink(r)+'" target="_blank" rel="noopener">Envoyer par WhatsApp</a><button class="btn ghost sm" data-a="rccopy">Copier</button><button class="btn ghost sm" data-a="rcclose">Fermer</button></div></div>';
+    '<div class="row"><a class="btn gold sm" href="'+rcLink(r)+'" target="_blank" rel="noopener">Envoyer par WhatsApp</a><button class="btn sm" data-a="rcfac">Facture PDF</button><button class="btn ghost sm" data-a="rccopy">Copier</button><button class="btn ghost sm" data-a="rcclose">Fermer</button></div></div>';
 }
 function waLink(c,amt){
   var d=(c.phone||'').replace(/\D/g,'').replace(/^0+/,'');
@@ -1338,7 +1338,7 @@ function admLoad(pw,done){
   adm.busy=true;adm.err='';
   ctlCall('zb_admin_list',{p_pw:pw}).then(function(j){adm.pw=pw;adm.list=Array.isArray(j)?j:[];adm.busy=false;render()}).catch(function(e){adm.busy=false;adm.err=admErr(e);if(adm.list&&e&&e.status===400)adm.list=null;render()});
 }
-var APP_V='v34';
+var APP_V='v35';
 function vReglages(){
   var c=ctry();
   return '<div class="full"><h2>Réglages</h2></div>'+
@@ -1402,6 +1402,11 @@ var DKN={FAC:'Facture',DEV:'Devis'};
 function r2(x){var d=CUR[curCode()].dec||0,m=Math.pow(10,d);return Math.round(x*m)/m}
 function docTotal(d){return r2(d.lines.reduce(function(a,l){return a+l.qty*l.price},0))}
 function myDocs(){return isSeller()?S.docs.filter(function(d){return byName(d)===who.name}):S.docs}
+function docFromSale(src,client,phone,by,mode,lines){
+  var old=S.docs.filter(function(d){return d.src===src})[0];
+  if(old){toast('Facture '+old.no+' déjà faite : impression');docPrint(old);return}
+  var d={id:uid(),kind:'FAC',no:docNo('FAC'),t:Date.now(),client:client||'Client comptant',phone:phone||'',note:mode==='credit'?'Vente à crédit':'',lines:lines,by:by||'',src:src};
+  S.docs.push(d);save();toast('Facture '+d.no+' créée');docPrint(d)}
 function docNo(kind){S.docNo[kind]=(S.docNo[kind]||0)+1;return kind+'-'+('000'+S.docNo[kind]).slice(-4)}
 function docDay(t){var d=new Date(t),z=function(x){return ('0'+x).slice(-2)};return z(d.getDate())+'/'+z(d.getMonth()+1)+'/'+d.getFullYear()}
 function docText(d){
@@ -1480,7 +1485,7 @@ function vDocs(){
   return h}
 var VIEWS={docs:vDocs,caisse:vCaisse,produits:vProduits,inventaire:vInventaire,credits:vCredits,compta:vCompta,zakat:vZakat,pay:vPay,reglages:vReglages,proprio:vProprio,historique:vHistorique,aide:vAide};
 var SELLER_TABS={caisse:1};
-var SELLER_OK={dkadd:1,dkrm:1,dksave:1,docprint:1,docfac:1,tab:1,lock:1,menu:1,menuclose:1,histf:1,add:1,dec:1,cunit:1,setq:1,mode:1,validate:1,clearcart:1,tkgo:1,tknew:1,tkdel:1,tkone:1,pmode:1,rccopy:1,rcclose:1,base:1};
+var SELLER_OK={rcfac:1,grpfac:1,dkadd:1,dkrm:1,dksave:1,docprint:1,docfac:1,tab:1,lock:1,menu:1,menuclose:1,histf:1,add:1,dec:1,cunit:1,setq:1,mode:1,validate:1,clearcart:1,tkgo:1,tknew:1,tkdel:1,tkone:1,pmode:1,rccopy:1,rcclose:1,base:1};
 function render(){render0();renderDrawer()}
 function render0(){
   if(!S.pin)S.pin={o:'',staff:[]};
@@ -1666,6 +1671,12 @@ var A={
     cart[p.id]=q;render();
   },
   clearcart:function(){endTicket();render()},
+  rcfac:function(){var r=S.lastRc;if(!r)return;if(isSeller()&&(r.by||'')!==who.name)return;
+    docFromSale('rc|'+r.t+'|'+(r.client||''),r.client,r.phone,r.by,r.mode,r.lines.map(function(l){return {name:l.name,qty:l.q,unit:l.unit||'',price:l.price}}))},
+  grpfac:function(el){var t=+el.dataset.t,c=el.dataset.c||'';
+    var items=S.sales.filter(function(x){return x.t===t&&(x.client||'')===c&&(!isSeller()||byName(x)===who.name)});if(!items.length)return;
+    var cl=S.clients.filter(function(x){return x.name===c})[0];
+    docFromSale('rc|'+t+'|'+c,c,cl?cl.phone:'',items[0].by||'',items[0].mode,items.map(function(x){return {name:x.name,qty:x.qty,unit:x.unit||'',price:x.qty?x.amount/x.qty:x.amount}}))},
   dkadd:function(){dkRead();var pid=($('#dk-p')||{value:''}).value,p=S.products.filter(function(x){return x.id===pid})[0],nm=($('#dk-name')||{value:''}).value.trim(),
       q=num(($('#dk-q')||{value:''}).value)||1,pr=num(($('#dk-pr')||{value:''}).value);
     var name=p?p.name:nm;if(!name){toast('Choisis un produit ou écris un nom');return}
@@ -1722,7 +1733,7 @@ var A={
       S.sales.push({id:uid(),t:now,pid:p.id,name:p.name,qty:q,unit:un,sq:sq,amount:amt,cost:p.cost||0,mode:mode,client:cl?cl.name:'',by:(who&&who.name&&S.pin.staff.length)?who.name:''});
     });
     if(cl&&mode==='credit'&&total>0)cl.entries.push({t:now,type:'debt',amount:total,note:labels.join(', ')});
-    S.lastRc={t:now,client:cl?cl.name:'',phone:cl?cl.phone:(($('#cphone')||{value:''}).value||'').trim(),lines:rlines,total:total,mode:mode,left:(cl&&mode==='credit')?balance(cl):0};
+    S.lastRc={t:now,by:(who&&who.name&&S.pin.staff.length)?who.name:'',client:cl?cl.name:'',phone:cl?cl.phone:(($('#cphone')||{value:''}).value||'').trim(),lines:rlines,total:total,mode:mode,left:(cl&&mode==='credit')?balance(cl):0};
     var wasC=mode==='credit';endTicket();save();render();toast(wasC?'Crédit enregistré : '+fmt(total):'Vente enregistrée : '+fmt(total));
   },
   addprod:function(){
