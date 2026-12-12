@@ -288,7 +288,7 @@ if(!S.purchases)S.purchases=[];if(!S.outbox)S.outbox=[];if(!S.sb)S.sb={url:'',ke
 if(!S.installAt)S.installAt=Date.now();if(!S.paidUntil)S.paidUntil=0;if(!S.usedCodes)S.usedCodes=[];
 try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}
 var cloudDirty=false,cloudBusy=false;
-function save(quiet){if(quiet!==true)cloudDirty=true;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function save(quiet){if(quiet!==true)cloudDirty=true;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}try{if(S.grp&&S.grp.code)grpSoon()}catch(e){}}
 
 function ctry(){return COUNTRIES.filter(function(x){return x.c===S.country})[0]||COUNTRIES[0]}
 function curCode(){return ctry().cur}
@@ -460,10 +460,10 @@ function renderDrawer(){
   var sel=isSeller(),items=[];
   items.push(['tab','historique','Historique','&#128337;']);
   items.push(['tab','docs','Factures et devis','&#128196;']);
-  if(!sel){items.push(['tab','reglages','Réglages','&#9881;']);items.push(['tab','pay','Payer','&#128179;']);items.push(['tab','aide','Aide','&#10067;'])}
+  if(!sel){items.push(['tab','groupe','Vue patron','&#127970;']);items.push(['tab','reglages','Réglages','&#9881;']);items.push(['tab','pay','Payer','&#128179;']);items.push(['tab','aide','Aide','&#10067;'])}
   items.push([pinOn()?'lock':'locknopin','','Verrouiller','&#128274;']);
   d.innerHTML='<div class="ov" data-a="menuclose"></div><div class="pn" role="dialog" aria-label="Menu"><div class="ph"><b>'+esc(S.shop||'Menu')+(who&&S.pin.staff.length?'<small style="display:block;font-family:var(--body);font-size:13px;color:var(--muted);font-weight:400">Connecté : '+esc(who.name)+'</small>':'')+'</b><button class="mx" data-a="menuclose" aria-label="Fermer le menu">&times;</button></div>'+
-    items.map(function(it){return '<button class="mitem'+(it[0]==='tab'&&tab===it[1]?' on':'')+'"'+({historique:' id="h-hist"',docs:' id="h-docs"',reglages:' id="h-set"',pay:' id="h-pay"',aide:' id="h-aide"'}[it[1]]||'')+' data-a="'+it[0]+'"'+(it[1]?' data-t="'+it[1]+'"':'')+'><span aria-hidden="true">'+it[3]+'</span>'+it[2]+'</button>'}).join('')+'</div>';
+    items.map(function(it){return '<button class="mitem'+(it[0]==='tab'&&tab===it[1]?' on':'')+'"'+({historique:' id="h-hist"',docs:' id="h-docs"',groupe:' id="h-grp"',reglages:' id="h-set"',pay:' id="h-pay"',aide:' id="h-aide"'}[it[1]]||'')+' data-a="'+it[0]+'"'+(it[1]?' data-t="'+it[1]+'"':'')+'><span aria-hidden="true">'+it[3]+'</span>'+it[2]+'</button>'}).join('')+'</div>';
   d.hidden=false;if(b)b.setAttribute('aria-expanded','true');
 }
 function dayStart(t){var d=new Date(t);d.setHours(0,0,0,0);return d.getTime()}
@@ -764,7 +764,7 @@ function licFmt(c){return c.replace(/(.{4})(?=.)/g,'$1-')}
 
 /* ---------- SAUVEGARDE / RESTAURATION + ANNULATIONS ---------- */
 var pendingRestore=null;
-var KEEP_KEYS=['pinLock','shopId','installAt','paidUntil','usedCodes','lastSeen','outbox','sb','lastBackup','ctl','lastPing','tickets','ti','cloud','bk'];
+var KEEP_KEYS=['grp','pinLock','shopId','installAt','paidUntil','usedCodes','lastSeen','outbox','sb','lastBackup','ctl','lastPing','tickets','ti','cloud','bk'];
 function backupData(){var o={};Object.keys(S).forEach(function(k){if(KEEP_KEYS.indexOf(k)<0)o[k]=S[k]});o._zb=1;o._at=Date.now();return o}
 function validBackup(d){
   if(!d||d._zb!==1||!Array.isArray(d.products)||!Array.isArray(d.sales)||!Array.isArray(d.clients))return false;
@@ -1339,7 +1339,7 @@ function admLoad(pw,done){
   adm.busy=true;adm.err='';
   ctlCall('zb_admin_list',{p_pw:pw}).then(function(j){adm.pw=pw;adm.list=Array.isArray(j)?j:[];adm.busy=false;render()}).catch(function(e){adm.busy=false;adm.err=admErr(e);if(adm.list&&e&&e.status===400)adm.list=null;render()});
 }
-var APP_V='v37';
+var APP_V='v38';
 function vReglages(){
   var c=ctry();
   return '<div class="full"><h2>Réglages</h2></div>'+
@@ -1401,6 +1401,64 @@ function vExport(){
 var dk={kind:'FAC',client:'',phone:'',note:'',lines:[]};
 var DKN={FAC:'Facture',DEV:'Devis'};
 function r2(x){var d=CUR[curCode()].dec||0,m=Math.pow(10,d);return Math.round(x*m)/m}
+
+/* ---------- VUE PATRON (groupe de boutiques) ---------- */
+var grpData=null,grpBusy=false,grpTimer=null,grpErr='';
+function grpNorm(c){return String(c||'').toUpperCase().replace(/[^A-Z0-9]/g,'')}
+function grpShow(c){return c.replace(/(.{4})(?=.)/g,'$1-')}
+function grpNew(){var al='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',o='',a;try{a=new Uint8Array(24);crypto.getRandomValues(a)}catch(e){a=[];for(var i=0;i<24;i++)a.push(Math.floor(Math.random()*256))}
+  for(var j=0;j<24;j++)o+=al.charAt(a[j]%al.length);return o}
+function grpSnap(){
+  var t0=dayStart(Date.now()),ts=S.sales.filter(function(x){return x.t>=t0}),rev=0,cg=0;
+  ts.forEach(function(x){rev+=x.amount;cg+=cogsOf(x)});
+  var ex=S.expenses.filter(function(x){return x.t>=t0}).reduce(function(a,x){return a+x.amount},0);
+  var cr=S.clients.reduce(function(a,c){return a+Math.max(0,balance(c))},0);
+  return {v:1,day:t0,sales:r2(rev),n:ts.length,exp:r2(ex),profit:r2(rev-cg-ex),credit:r2(cr),low:S.products.filter(function(p){return p.qty<=3}).length,cur:curCode()}}
+function grpPush(force){
+  var g=S.grp;if(!g||!g.code||grpBusy)return;
+  if(typeof navigator!=='undefined'&&navigator.onLine===false)return;
+  if(!force&&Date.now()-(g.last||0)<60000)return;
+  grpBusy=true;
+  ctlCall('zb_grp_put',{p_code:g.code,p_shop:String(S.shopId||''),p_name:S.shop||'',p_data:grpSnap()},15000).then(function(j){
+    grpBusy=false;if(j&&j.ok){g.last=Date.now();g.err='';try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+    else{g.err=(j&&j.err)||'x'}
+    if(tab==='groupe')render();
+  }).catch(function(){grpBusy=false});
+}
+function grpSoon(){clearTimeout(grpTimer);grpTimer=setTimeout(function(){grpPush(false)},20000)}
+function grpLoad(){
+  var g=S.grp;if(!g||!g.code)return;grpErr='';
+  grpPush(true);
+  ctlCall('zb_grp_get',{p_code:g.code},20000).then(function(j){grpData={at:Date.now(),list:Array.isArray(j)?j:[]};render()}).catch(function(){grpErr='Pas de réseau. Réessaie.';render()});
+}
+function grpAgo(t){var m=Math.max(0,Math.round((Date.now()-new Date(t).getTime())/60000));if(m<2)return "à l'instant";if(m<60)return 'il y a '+m+' min';if(m<1440)return 'il y a '+Math.round(m/60)+' h';return 'il y a '+Math.round(m/1440)+' j'}
+function vGroupe(){
+  var g=S.grp||{},h='<div class="full"><h2>Vue patron</h2><p class="muted small" style="margin:0">Voir toutes tes boutiques sur un seul écran. Seuls des totaux sont envoyés : pas le détail des ventes.</p></div>';
+  if(!g.code){
+    return h+'<div class="card"><h3>Mettre en route</h3><p class="muted small" style="margin:0 0 10px">Le patron crée un code, puis entre ce même code dans chaque boutique (Réglages de cette page).</p>'+
+     '<button class="btn block" data-a="grpnew">Je suis le patron : créer un code</button>'+
+     '<div class="field" style="margin-top:14px"><label for="grp-code">Ou entre le code reçu du patron</label><input id="grp-code" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"></div>'+
+     '<button class="btn ghost block" data-a="grpsave">Enregistrer ce code</button></div>'}
+  var L=grpData?grpData.list:[],tot={sales:0,exp:0,profit:0,credit:0,low:0},today=dayStart(Date.now());
+  L.forEach(function(x){var d=x.data||{};if(d.day===today){tot.sales+=d.sales||0;tot.exp+=d.exp||0;tot.profit+=d.profit||0}tot.credit+=d.credit||0;tot.low+=d.low||0});
+  h+='<div class="card"><button class="btn block" data-a="grprefresh">Actualiser</button>'+(grpErr?'<p class="muted small" style="margin:8px 0 0;color:var(--danger)">'+esc(grpErr)+'</p>':'')+
+   (g.err==='full'?'<p class="small" style="color:var(--danger);margin:8px 0 0">Ce groupe a déjà 12 boutiques.</p>':g.err==='blocked'||g.err==='unknown'?'<p class="small" style="color:var(--danger);margin:8px 0 0">Cette boutique ne peut pas envoyer ses résumés (licence).</p>':'')+'</div>';
+  if(!grpData)h+='<div class="card"><p class="muted small" style="margin:0">Touche « Actualiser » pour voir tes boutiques.</p></div>';
+  else if(!L.length)h+='<div class="card"><p class="muted small" style="margin:0">Aucune boutique n\'a encore envoyé son résumé. Vérifie que le même code est dans chaque boutique et qu\'elle a du réseau.</p></div>';
+  else{
+    h+='<div class="stats full"><div class="stat main"><span>Ventes aujourd\'hui (toutes boutiques)</span><strong>'+fmt(tot.sales)+'</strong></div><div class="stat"><span>Bénéfice estimé</span><strong>'+fmt(tot.profit)+'</strong></div></div>'+
+     '<div class="stats full" style="grid-template-columns:1fr 1fr"><div class="stat"><span>Dépenses</span><strong>'+fmt(tot.exp)+'</strong></div><div class="stat"><span>Crédits à encaisser</span><strong>'+fmt(tot.credit)+'</strong></div></div>';
+    L.forEach(function(x){var d=x.data||{},old=Date.now()-new Date(x.at).getTime()>86400000,td=d.day===today;
+      h+='<div class="card" style="margin:8px 0"><div class="row" style="justify-content:space-between"><b>'+esc(x.name||'(sans nom)')+'</b><span class="pill'+(old?' low':'')+'">'+(old?'⚠ ':'')+esc(grpAgo(x.at))+'</span></div>'+
+       '<div class="line small"><div class="grow">Ventes du jour'+(td?'':' <small>(pas de vente envoyée aujourd\'hui)</small>')+'</div><div class="num">'+fmt(td?d.sales||0:0)+'</div></div>'+
+       '<div class="line small"><div class="grow">Dépenses du jour</div><div class="num">'+fmt(td?d.exp||0:0)+'</div></div>'+
+       '<div class="line small"><div class="grow">Crédits à encaisser</div><div class="num">'+fmt(d.credit||0)+'</div></div>'+
+       '<div class="line small" style="border:0"><div class="grow">Produits en stock faible</div><div class="num">'+(d.low||0)+'</div></div></div>'}) }
+  h+='<div class="card"><h3>Code du groupe</h3><div class="field" style="margin:0"><input id="grp-show" readonly value="'+esc(grpShow(g.code))+'" onfocus="this.select()"></div>'+
+   '<p class="muted small" style="margin:8px 0">Garde ce code secret : il donne accès aux résumés. Donne-le seulement à tes boutiques.</p>'+
+   '<a class="btn gold sm" style="text-decoration:none;text-align:center" target="_blank" rel="noopener" href="https://wa.me/?text='+encodeURIComponent('Code ZakatBusiness du groupe : '+grpShow(g.code))+'">Envoyer le code par WhatsApp</a> '+
+   '<button class="btn ghost sm" data-a="grpstop">Quitter le groupe</button></div>';
+  return h}
 function docTotal(d){return r2(d.lines.reduce(function(a,l){return a+l.qty*l.price},0))}
 function myDocs(){return isSeller()?S.docs.filter(function(d){return byName(d)===who.name}):S.docs}
 function docFromSale(src,client,phone,by,mode,lines,act){var go=act==='img'?docShareImg:docPrint;
@@ -1552,7 +1610,7 @@ function vDocs(){
    fi('di-adr','Adresse (quartier, repère)',S.shopAdr,'Ex. Torokorobougou, en face de la mosquée')+fi('di-city','Ville',S.shopCity,'Ex. Bamako')+fi('di-tel','Téléphone',S.shopTel,'',1)+fi('di-tel2','2e téléphone (facultatif)',S.shopTel2,'',1)+
    '<button class="btn ghost" data-a="docinfo">Enregistrer mes infos</button></div>'}
   return h}
-var VIEWS={docs:vDocs,caisse:vCaisse,produits:vProduits,inventaire:vInventaire,credits:vCredits,compta:vCompta,zakat:vZakat,pay:vPay,reglages:vReglages,proprio:vProprio,historique:vHistorique,aide:vAide};
+var VIEWS={groupe:vGroupe,docs:vDocs,caisse:vCaisse,produits:vProduits,inventaire:vInventaire,credits:vCredits,compta:vCompta,zakat:vZakat,pay:vPay,reglages:vReglages,proprio:vProprio,historique:vHistorique,aide:vAide};
 var SELLER_TABS={caisse:1};
 var SELLER_OK={rcfac:1,grpfac:1,rcimg:1,grpimg:1,docimg:1,dkadd:1,dkrm:1,dksave:1,docprint:1,docfac:1,tab:1,lock:1,menu:1,menuclose:1,histf:1,add:1,dec:1,cunit:1,setq:1,mode:1,validate:1,clearcart:1,tkgo:1,tknew:1,tkdel:1,tkone:1,pmode:1,rccopy:1,rcclose:1,base:1};
 function render(){render0();renderDrawer()}
@@ -1572,7 +1630,7 @@ if(!S.pinLock)S.pinLock={f:0,u:0};
     $('#tabs').innerHTML='<button class="tab'+(tab==='caisse'?' on':'')+'" data-a="tab" data-t="caisse"'+(tab==='caisse'?' aria-current="page"':'')+'>'+ICONS.caisse+NAMES.caisse+'</button>';
     return;
   }
-  $('#view').innerHTML=(tab==='pay'||tab==='reglages'||tab==='proprio'||tab==='historique'||tab==='aide'?'':licBanner())+(tab==='caisse'?backupBanner():'')+VIEWS[tab]();
+  $('#view').innerHTML=(tab==='pay'||tab==='groupe'||tab==='reglages'||tab==='proprio'||tab==='historique'||tab==='aide'?'':licBanner())+(tab==='caisse'?backupBanner():'')+VIEWS[tab]();
   $('#tabs').innerHTML=Object.keys(NAMES).map(function(k){
     return '<button class="tab'+(k===tab?' on':'')+'" data-a="tab" data-t="'+k+'"'+(k===tab?' aria-current="page"':'')+'>'+ICONS[k]+NAMES[k]+'</button>';
   }).join('');
@@ -1740,6 +1798,11 @@ var A={
     cart[p.id]=q;render();
   },
   clearcart:function(){endTicket();render()},
+  grpnew:function(){if(isSeller())return;S.grp={code:grpNew(),last:0,err:''};grpData=null;save(true);render();grpLoad();toast('Code créé : envoie-le à tes boutiques')},
+  grpsave:function(){if(isSeller())return;var c=grpNorm(($('#grp-code')||{value:''}).value);if(c.length<20||c.length>64){toast('Code trop court : recopie-le en entier');return}
+    S.grp={code:c,last:0,err:''};grpData=null;save(true);render();grpLoad();toast('Code enregistré')},
+  grprefresh:function(){if(isSeller())return;grpLoad();toast('Actualisation…')},
+  grpstop:function(el){if(isSeller())return;sureTap(el,'Sûr ? Quitter')&&(function(){var c=S.grp&&S.grp.code;if(c)ctlCall('zb_grp_del',{p_code:c,p_shop:String(S.shopId||'')},10000).catch(function(){});S.grp=null;grpData=null;save(true);render();toast('Groupe quitté')})()},
   rcimg:function(){A.rcfac(null,'img')},
   grpimg:function(el){A.grpfac(el,'img')},
   docimg:function(el){var d=myDocs().filter(function(x){return x.id===el.dataset.id})[0];if(d)docShareImg(d)},
