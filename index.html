@@ -1168,6 +1168,40 @@ function cogsOf(s){
   var p=S.products.filter(function(x){return x.id===s.pid})[0];
   return p?(p.cost||0)*(s.sq!=null?s.sq:s.qty):0;
 }
+function dashCard(){
+  var DAYMS=86400000,t0=dayStart(Date.now()),days=[],i;
+  for(i=6;i>=0;i--)days.push(t0-i*DAYMS);
+  var rec=days.map(function(d){return S.sales.filter(function(s){return s.t>=d&&s.t<d+DAYMS}).reduce(function(a,s){return a+s.amount},0)});
+  var dep=days.map(function(d){return S.expenses.filter(function(x){return x.t>=d&&x.t<d+DAYMS}).reduce(function(a,x){return a+x.amount},0)});
+  var mx=Math.max.apply(null,rec.concat(dep).concat([1]));
+  var m0=new Date();m0=new Date(m0.getFullYear(),m0.getMonth(),1).getTime();
+  var ms=S.sales.filter(function(s){return s.t>=m0}),mrev=0,mcg=0;
+  ms.forEach(function(s){mrev+=s.amount;mcg+=cogsOf(s)});
+  var mex=S.expenses.filter(function(x){return x.t>=m0}).reduce(function(a,x){return a+x.amount},0);
+  var mp=mrev-mcg-mex,low=S.products.filter(function(p){return p.qty<=3}).length;
+  var late=S.clients.filter(function(c){return balance(c)>0}).length;
+  var z=zRows();
+  var h='<div class="card full"><h3>Tableau de bord · ce mois</h3><div class="stats" style="grid-template-columns:1fr 1fr">'+
+    '<div class="stat main"><span>Bénéfice du mois</span><strong style="color:'+(mp<0?'#ffd2cc':'inherit')+'">'+fmt(mp)+'</strong></div>'+
+    '<div class="stat"><span>Chiffre d\'affaires</span><strong>'+fmt(mrev)+'</strong></div>'+
+    '<div class="stat"><span>Dépenses</span><strong>'+fmt(mex)+'</strong></div>'+
+    '<div class="stat"><span>Valeur du stock</span><strong>'+fmt(stockValue())+'</strong></div>'+
+    '<div class="stat"><span>Crédits à recevoir</span><strong>'+fmt(receivables())+'</strong></div>'+
+    '<div class="stat"><span>Zakat estimée</span><strong>'+fmt(z.zakat)+'</strong></div></div>'+
+    '<h3 style="margin-top:14px">Recettes et dépenses · 7 jours</h3>'+
+    '<div role="img" aria-label="Graphique des recettes et dépenses des 7 derniers jours" style="display:flex;gap:4px;align-items:flex-end;height:140px">'+
+    days.map(function(d,k){
+      var hr=Math.round(rec[k]/mx*110),hd=Math.round(dep[k]/mx*110);
+      var nm=new Date(d).toLocaleDateString('fr-FR',{weekday:'short'}).replace('.','');
+      return '<div style="flex:1;min-width:0;text-align:center;font-size:10px;color:var(--muted)"><div style="display:flex;gap:2px;align-items:flex-end;justify-content:center;height:112px">'+
+        '<i style="display:block;width:38%;max-width:14px;height:'+Math.max(hr,rec[k]>0?2:0)+'px;background:var(--ok);border-radius:3px 3px 0 0"></i>'+
+        '<i style="display:block;width:38%;max-width:14px;height:'+Math.max(hd,dep[k]>0?2:0)+'px;background:var(--gold);border-radius:3px 3px 0 0"></i></div>'+esc(nm)+'</div>';
+    }).join('')+'</div>'+
+    '<p class="muted small" style="margin:8px 0 0"><span style="color:var(--ok)">■</span> Recettes &nbsp; <span style="color:var(--gold)">■</span> Dépenses</p>'+
+    (low||late?'<div class="result no" style="margin-top:10px"><b>⚠ '+(low?low+' produit'+(low>1?'s':'')+' bientôt fini'+(low>1?'s':''):'')+(low&&late?' · ':'')+(late?late+' client'+(late>1?'s':'')+' avec un crédit à payer':'')+'</b></div>':'')+
+    '<p class="muted small" style="margin:8px 0 0">La zakat estimée vient de l\'onglet Zakat (stock, argent en caisse, crédits, dettes).</p></div>';
+  return h;
+}
 function vCompta(){
   var sales=S.sales.filter(function(s){return inPer(s.t)});
   var rev=sales.reduce(function(a,s){return a+s.amount},0);
@@ -1178,7 +1212,7 @@ function vCompta(){
   var repaid=0;S.clients.forEach(function(c){c.entries.forEach(function(e){if(e.type==='pay'&&inPer(e.t))repaid+=e.amount})});
   var gross=rev-cogs,profit=gross-exT,treso=cashIn+repaid-exT;
   var byCat={};exps.forEach(function(x){byCat[x.cat]=(byCat[x.cat]||0)+x.amount});
-  var h=banner()+staffSummary()+lossCard(sales)+topCard(sales);
+  var h=banner()+staffSummary()+dashCard()+lossCard(sales)+topCard(sales);
   h+='<div class="seg full" role="group" aria-label="Période">'+['day','month','year'].map(function(k){
     return '<button data-a="per" data-p="'+k+'" class="'+(per===k?'on':'')+'">'+({day:'Aujourd\'hui',month:'Ce mois',year:'Cette année'}[k])+'</button>';
   }).join('')+'</div>';
@@ -1339,7 +1373,7 @@ function admLoad(pw,done){
   adm.busy=true;adm.err='';
   ctlCall('zb_admin_list',{p_pw:pw}).then(function(j){adm.pw=pw;adm.list=Array.isArray(j)?j:[];adm.busy=false;render()}).catch(function(e){adm.busy=false;adm.err=admErr(e);if(adm.list&&e&&e.status===400)adm.list=null;render()});
 }
-var APP_V='v38';
+var APP_V='v39';
 function vReglages(){
   var c=ctry();
   return '<div class="full"><h2>Réglages</h2></div>'+
